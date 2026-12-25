@@ -8,7 +8,7 @@ npm install @devi/core @devi/mobile
 npx expo install expo-sqlite
 ```
 
-`expo install` picks the `expo-sqlite` version that fits your Expo SDK (51 or later).
+`expo install` picks the `expo-sqlite` version that fits your Expo SDK (52 or later).
 
 ```ts
 import { createDevi } from "@devi/mobile";
