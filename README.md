@@ -99,11 +99,13 @@ bun install
 bunx playwright-core install chromium-headless-shell  # once, for the browser tests
 bun test                                              # builds the packages first
 bun run usage                                         # small examples on http://localhost:8080
+bun run demo                                          # the Next.js example
 ```
 
 | Command | What it does |
 |---------|--------------|
 | `bun run test:unit`, `bun run test:browser` | One part of the tests |
+| `bun run test:consumers` | Installs the packed packages in a Vite and a Next.js project |
 | `bun run typecheck` | Checks the types of everything, tests included |
 
 ### How it fits together
