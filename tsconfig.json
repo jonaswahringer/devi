@@ -14,5 +14,6 @@
     "noEmit": true,
     "types": ["bun"]
   },
-  "include": ["packages/*/src", "scripts", "tests", "usage"]
+  "include": ["packages/*/src", "scripts", "tests", "usage"],
+  "exclude": ["tests/consumers/*/**"]
 }
