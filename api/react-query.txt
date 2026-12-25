@@ -1,0 +1,11 @@
+// Public API of @devi/react-query. Update with: bun run api:update
+
+export interface LocalFirstQueryOptions<TQueryFnData, TData = TQueryFnData> extends Omit<UseQueryOptions<TQueryFnData, Error, TData, QueryKey>, "queryFn" | "enabled" | "initialData" | "initialDataUpdatedAt" | "persister"> {
+    queryFn: Fetcher<TQueryFnData>;
+    enabled?: boolean;
+    cacheKey?: string;
+    ttl?: number;
+    retention?: Retention;
+}
+
+export declare function useLocalFirstQuery<TQueryFnData, TData = TQueryFnData>(options: LocalFirstQueryOptions<TQueryFnData, TData>): UseQueryResult<TData, Error>;

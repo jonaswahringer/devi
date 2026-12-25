@@ -1,0 +1,111 @@
+# @devi/core
+
+The part of [devi](https://github.com/jonaswahringer/devi) that is the same on every platform:
+the cache interface, lifetimes, retention and refreshing with ETags. No dependencies.
+
+It has no storage of its own. Install it together with a platform package:
+
+```bash
+npm install @devi/core @devi/web     # browsers
+npm install @devi/core @devi/mobile  # Expo apps, see its README
+```
+
+## Read and write
+
+```ts
+import { createDevi } from "@devi/web"; // in Expo apps: "@devi/mobile"
+
+const devi = createDevi();
+
+await devi.set("user:1", { name: "Ada" }, { ttl: 60_000 });
+
+const entry = await devi.get<User>("user:1");
+entry?.value; // { name: "Ada" }
+```
+
+Values can be anything JSON can express, or a `Uint8Array`.
+
+`createDevi` returns a `Devi`:
+
+| Method | What it does |
+|--------|--------------|
+| `get(key)` | The `DeviEntry`: `key`, `value`, `etag`, `updatedAt`, `expiresAt`. `undefined` if missing or expired |
+| `set(key, value, options?)` | Replaces the entry. `SetOptions`: `ttl`, `retention`, `etag` |
+| `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches). `false` if there was nothing to renew |
+| `delete(key)`, `clear()` | Remove one entry, or all |
+| `keys()`, `size()` | Entries that have not expired |
+| `close()` | Releases the database. Later calls fail |
+
+`DeviOptions`, for every platform's `createDevi`:
+
+| Option | Default | |
+|--------|---------|---|
+| `name` | `"default"` | Database name. Different names never share entries, for example one per signed-in user |
+| `ttl` | `Infinity` | Default lifetime in milliseconds (`TtlOptions`) |
+| `maxEntries` | `1000` | Beyond this, the least recently used entries are removed |
+| `serializer` | `JSON` | A `DeviSerializer` with `stringify` and `parse`, such as `superjson` |
+
+### Retention
+
+| `Retention` | Stored | Gone after |
+|-------------|--------|------------|
+| `"persistent"` (default) | on disk | expiry, removal, or the user clearing the app's data |
+| `"session"` | in memory only, never on disk | a reload or restart, too |
+
+Devi does not encrypt. Keep secrets out of persistent entries.
+
+## Refresh with ETags
+
+`refresh` loads the current value and stores it. With `etagFetch`, the server can answer
+`304 Not Modified` instead of sending the same value again.
+
+```ts
+import { etagFetch, refresh } from "@devi/core";
+
+const cached = await devi.get<Feed>("feed");
+if (cached) show(cached.value); // at once
+
+show(await refresh(devi, "feed", etagFetch<Feed>("/api/feed"))); // then current
+```
+
+| The server answers | The cache | `refresh` |
+|--------------------|-----------|-----------|
+| 200 | stores value and ETag together | resolves to the new value |
+| 304 | keeps the value and restarts its lifetime | resolves to the cached value |
+| anything else | stays as it is | throws a `DeviHttpError` with `status` and `response` |
+
+- `RefreshOptions`: `ttl`, `retention`, `signal`, `onCacheError`.
+- After `signal` is aborted, nothing is written.
+- If the cache itself fails, the fetched value is returned anyway. `onCacheError` is told;
+  by default that is a `console.warn`.
+- `EtagFetchOptions` are the options of `fetch`, plus `parse(response)` for anything other than JSON.
+- **Another origin:** the server has to allow the request header `If-None-Match`
+  (`Access-Control-Allow-Headers`) and expose the response header `ETag`
+  (`Access-Control-Expose-Headers`). Without the second one, every answer is a full 200.
+
+### Your own fetcher
+
+A `Fetcher` is a function that gets a `FetchContext` (`cached`, `etag`, `signal`) and returns
+a `FetchResult`: the plain value, `fresh(value, { etag })` (`Fresh`) or `notModified()` (`NotModified`).
+
+```ts
+import { fresh, notModified, refresh } from "@devi/core";
+
+await refresh(devi, "user:1", async ({ etag, signal }) => {
+  const answer = await api.user(1, { knownVersion: etag, signal });
+  return answer.unchanged ? notModified() : fresh(answer.user, { etag: answer.version });
+});
+```
+
+## Errors
+
+Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
+
+| Code | Meaning |
+|------|---------|
+| `closed` | `close()` was called before |
+| `unavailable` | No storage in this environment, for example during server rendering |
+| `quota` | No space left. The old entry is still there |
+| `storage` | Anything else. `cause` has the original error |
+
+`@devi/core/internal` is for the other devi packages only and can change in any release.

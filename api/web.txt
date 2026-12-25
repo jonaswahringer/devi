@@ -1,0 +1,3 @@
+// Public API of @devi/web. Update with: bun run api:update
+
+export declare function createDevi(options?: DeviOptions): Devi;

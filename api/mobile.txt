@@ -1,0 +1,7 @@
+// Public API of @devi/mobile. Update with: bun run api:update
+
+export interface MobileDeviOptions extends DeviOptions {
+    directory?: string;
+}
+
+export declare function createDevi(options?: MobileDeviOptions): Devi;
