@@ -1,48 +1,37 @@
 "use client";
 
-import { createDevi, type DeviOps, type DeviWorkerType } from "@devi/core";
-import React, { createContext, useContext, useMemo } from "react";
-import { registerDeviOps } from "./context";
+import type { Devi } from "@devi/core";
+import { createContext, type ReactNode, useContext } from "react";
 
-const DeviContext = createContext<DeviOps | undefined>(undefined);
+const DeviContext = createContext<Devi | undefined>(undefined);
 
-export type DeviProviderProps = {
-  /** Runtime worker type. Defaults to `'web'`. */
-  type?: DeviWorkerType;
-  children: React.ReactNode;
-};
+export interface DeviProviderProps {
+  /** Create it once with `createDevi`, outside of any component. */
+  devi: Devi;
+  children?: ReactNode;
+}
 
 /**
- * Provides a devi cache instance to the React tree.
- *
- * Follows the same pattern as TanStack Query's `QueryClientProvider`:
- * create the client once, put it in context, and expose a hook that throws
- * when used outside the provider.
+ * Makes a devi instance available to the components below it.
  *
  * @example
  * ```tsx
- * <DeviProvider>
+ * import { createDevi } from "@devi/web"; // in Expo apps: "@devi/mobile"
+ *
+ * const devi = createDevi();
+ *
+ * <DeviProvider devi={devi}>
  *   <App />
  * </DeviProvider>
  * ```
  */
-export function DeviProvider({ type = "web", children }: DeviProviderProps) {
-  const ops = useMemo(() => {
-    const instance = createDevi(type);
-    registerDeviOps(instance);
-    return instance;
-  }, [type]);
-
-  return (
-    <DeviContext.Provider value={ops}>{children}</DeviContext.Provider>
-  );
+export function DeviProvider({ devi, children }: DeviProviderProps): ReactNode {
+  return <DeviContext.Provider value={devi}>{children}</DeviContext.Provider>;
 }
 
-/** Access the devi cache instance from a child component. */
-export function useDevi(): DeviOps {
-  const ops = useContext(DeviContext);
-  if (!ops) {
-    throw new Error("useDevi must be used within DeviProvider");
-  }
-  return ops;
+/** The devi instance of the closest {@link DeviProvider}. */
+export function useDevi(): Devi {
+  const devi = useContext(DeviContext);
+  if (!devi) throw new Error("useDevi must be used within a <DeviProvider>.");
+  return devi;
 }
