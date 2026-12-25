@@ -59,7 +59,7 @@ If you only need in-memory request deduplication, Query alone is enough. devi ma
 | **SaaS with heavy rereads** | Settings, projects, docs — same data across sessions without cold starts |
 | **Mobile / flaky networks** | SQLite- or IndexedDB-backed cache when connectivity is intermittent |
 | **T3 / Next.js / Expo monorepos** | Shared persistence story beside tRPC + Query |
-| **Offline-capable tools** | Drafts, queues, cached reference data on device |
+| **Offline-capable tools** | Reference data stays readable on device |
 
 Less relevant for purely static sites, one-shot forms, or apps where every screen must always show live server data with no stale tolerance.
 
