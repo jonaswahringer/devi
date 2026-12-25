@@ -1,0 +1,10 @@
+// Public API of @devi/react. Update with: bun run api:update
+
+export declare function DeviProvider({ devi, children }: DeviProviderProps): ReactNode;
+
+export interface DeviProviderProps {
+    devi: Devi;
+    children?: ReactNode;
+}
+
+export declare function useDevi(): Devi;

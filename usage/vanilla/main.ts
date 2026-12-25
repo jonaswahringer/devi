@@ -1,29 +1,12 @@
-/**
- * @devi/core — vanilla usage, no React.
- *
- * Dev server: bun run usage → http://localhost:8080/vanilla
- */
-import { createDevi } from "@devi/core";
+/** Without a framework: write an entry, read it back, and find the one from the last visit. */
+import { createDevi } from "@devi/web";
 
-const ops = createDevi("web");
+const devi = createDevi({ name: "usage" });
 
-await ops.set("greeting", {
-  key: "greeting",
-  value: JSON.stringify({ message: "hello from devi" }),
-  lastAccessed: Date.now(),
-  metadata: {},
-});
+const lastVisit = await devi.get<string>("last-visit");
+await devi.set("last-visit", new Date().toLocaleString());
 
-const entry = await ops.get("greeting");
-const parsed = entry?.value ? JSON.parse(entry.value as string) : null;
-
-console.log("[@devi/core] stored:", parsed);
-console.log("[@devi/core] keys:", await ops.keys());
-console.log("[@devi/core] size:", await ops.size());
-
-const status = document.getElementById("status");
-if (status) {
-  status.textContent = parsed
-    ? `Stored: ${(parsed as { message: string }).message}`
-    : "No value returned (worker may still be stubbed)";
-}
+const status = document.getElementById("status")!;
+status.textContent = lastVisit
+  ? `Your last visit: ${lastVisit.value}`
+  : "This is your first visit. Reload the page.";

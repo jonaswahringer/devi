@@ -1,0 +1,101 @@
+// Public API of @devi/core. Update with: bun run api:update
+
+export interface Devi {
+    get<T = unknown>(key: string): Promise<DeviEntry<T> | undefined>;
+    set(key: string, value: unknown, options?: SetOptions): Promise<void>;
+    renew(key: string, options?: RenewOptions): Promise<boolean>;
+    delete(key: string): Promise<void>;
+    clear(): Promise<void>;
+    keys(): Promise<string[]>;
+    size(): Promise<number>;
+    close(): Promise<void>;
+}
+
+export interface DeviEntry<T = unknown> {
+    key: string;
+    value: T;
+    etag: string | undefined;
+    updatedAt: number;
+    expiresAt: number | undefined;
+}
+
+export declare class DeviError extends Error {
+    readonly code: DeviErrorCode;
+    readonly name = "DeviError";
+    constructor(code: DeviErrorCode, message: string, options?: ErrorOptions);
+}
+
+export type DeviErrorCode = "closed" | "unavailable" | "quota" | "storage";
+
+export declare class DeviHttpError extends Error {
+    readonly response: Response;
+    readonly name = "DeviHttpError";
+    constructor(response: Response);
+    get status(): number;
+}
+
+export interface DeviOptions {
+    name?: string;
+    ttl?: number;
+    maxEntries?: number;
+    serializer?: DeviSerializer;
+}
+
+export interface DeviSerializer {
+    stringify(value: unknown): string | undefined;
+    parse(text: string): unknown;
+}
+
+export interface EtagFetchOptions<T> extends RequestInit {
+    parse?: (response: Response) => Promise<T>;
+}
+
+export interface FetchContext<T> {
+    cached: T | undefined;
+    etag: string | undefined;
+    signal: AbortSignal | undefined;
+}
+
+export type FetchResult<T> = T | Fresh<T> | NotModified;
+
+export type Fetcher<T> = (context: FetchContext<T>) => Promise<FetchResult<T>>;
+
+export interface Fresh<T> {
+    readonly [RESULT]: "fresh";
+    readonly value: T;
+    readonly etag: string | undefined;
+}
+
+export interface NotModified {
+    readonly [RESULT]: "not-modified";
+}
+
+export interface RefreshOptions extends Omit<SetOptions, "etag"> {
+    signal?: AbortSignal;
+    onCacheError?: (error: DeviError) => void;
+}
+
+export interface RenewOptions extends TtlOptions {
+    etag?: string;
+}
+
+export type Retention = "persistent" | "session";
+
+export interface SetOptions extends TtlOptions {
+    retention?: Retention;
+    etag?: string;
+}
+
+export interface TtlOptions {
+    ttl?: number;
+}
+
+export declare function etagFetch<T>(input: string | URL, { parse, ...init }?: EtagFetchOptions<T>): Fetcher<T>;
+
+export declare function fresh<T>(value: T, options?: {
+    etag?: string;
+}): Fresh<T>;
+
+export declare function notModified(): NotModified;
+
+export declare function refresh<T>(devi: Devi, key: string, fetcher: Fetcher<T>, options?: RefreshOptions): Promise<T>;

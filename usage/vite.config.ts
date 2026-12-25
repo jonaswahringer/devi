@@ -8,18 +8,15 @@ const repoRoot = path.resolve(root, "..");
 
 const pages = ["vanilla", "react", "react-query"];
 
-/** Map /vanilla → /vanilla/index.html (Vite SPA fallback only serves root index.html). */
-function mpaCleanUrls(): Plugin {
+/** Redirect /vanilla to /vanilla/, where the relative script paths of the page work. */
+function trailingSlash(): Plugin {
   return {
-    name: "mpa-clean-urls",
+    name: "trailing-slash",
     configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        const [pathname, search = ""] = (req.url ?? "").split("?");
-        const name = pathname.slice(1);
-        if (pages.includes(name)) {
-          req.url = `/${name}/index.html${search ? `?${search}` : ""}`;
-        }
-        next();
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (!pages.includes(url.pathname.slice(1))) return next();
+        res.writeHead(302, { Location: `${url.pathname}/${url.search}` }).end();
       });
     },
   };
@@ -28,13 +25,13 @@ function mpaCleanUrls(): Plugin {
 export default defineConfig({
   root,
   appType: "mpa",
-  plugins: [react(), mpaCleanUrls()],
+  plugins: [react(), trailingSlash()],
   server: {
     port: 8080,
     fs: { allow: [repoRoot] },
   },
   optimizeDeps: {
-    exclude: ["@devi/core", "@devi/react", "@devi/react-query"],
+    exclude: ["@devi/core", "@devi/web", "@devi/react", "@devi/react-query"],
   },
   build: {
     rollupOptions: {

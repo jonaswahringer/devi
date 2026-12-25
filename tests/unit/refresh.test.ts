@@ -1,0 +1,132 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { type Devi, type DeviError, etagFetch, fresh, notModified, refresh } from "@devi/core";
+import { createCache } from "@devi/core/internal";
+import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
+
+let devi: Devi;
+beforeEach(() => {
+  devi = createCache({ openStore: async () => new MemoryStore() });
+});
+
+describe("refresh", () => {
+  test("stores and returns a plain value", async () => {
+    expect(await refresh(devi, "a", async () => [1], { ttl: 1000 })).toEqual([1]);
+    const entry = await devi.get("a");
+    expect(entry).toMatchObject({ value: [1], etag: undefined });
+    expect(entry!.expiresAt! - entry!.updatedAt).toBe(1000);
+  });
+
+  test("passes the cached value on and keeps it when nothing changed", async () => {
+    await devi.set("a", { n: 1 }, { etag: '"1"' });
+    const value = await refresh<{ n: number }>(devi, "a", async ({ cached, etag }) => {
+      expect({ cached, etag }).toEqual({ cached: { n: 1 }, etag: '"1"' });
+      return notModified();
+    });
+    expect(value).toEqual({ n: 1 });
+  });
+
+  test("replaces value and ETag together", async () => {
+    await devi.set("a", 1, { etag: '"1"' });
+    await refresh(devi, "a", async () => fresh(2, { etag: '"2"' }));
+    expect(await devi.get("a")).toMatchObject({ value: 2, etag: '"2"' });
+  });
+
+  test("does not mistake response fields for its own", async () => {
+    for (const body of [{ data: 1, etag: "x" }, { notModified: true }, { value: 1 }]) {
+      expect(await refresh<object>(devi, "a", async () => body)).toEqual(body);
+      expect((await devi.get("a"))?.value).toEqual(body);
+    }
+  });
+
+  test("keeps the entry if the fetcher fails", async () => {
+    await devi.set("a", 1);
+    const failing = refresh(devi, "a", () => Promise.reject(new Error("offline")));
+    await expect(failing).rejects.toThrow("offline");
+    expect((await devi.get("a"))?.value).toBe(1);
+  });
+
+  test("writes nothing after an abort", async () => {
+    const controller = new AbortController();
+    await refresh(devi, "a", async () => (controller.abort(), 1), { signal: controller.signal });
+    expect(await devi.get("a")).toBeUndefined();
+  });
+
+  test("a late 304 does not extend an entry that changed meanwhile", async () => {
+    await devi.set("a", 1, { etag: '"1"', ttl: 1000 });
+    await refresh(devi, "a", async () => {
+      await devi.set("a", 2, { etag: '"2"', ttl: 1000 });
+      return notModified();
+    });
+    const entry = await devi.get("a");
+    expect(entry).toMatchObject({ value: 2, etag: '"2"' });
+    expect(entry!.expiresAt).toBeDefined();
+  });
+
+  test("rejects a 304 without a cached value", async () => {
+    await expect(refresh(devi, "a", async () => notModified())).rejects.toThrow("nothing is cached");
+  });
+
+  test("goes on without a broken cache and reports it", async () => {
+    const broken = createCache({ openStore: () => Promise.reject(new Error("broken")) });
+    const errors: DeviError[] = [];
+    const onCacheError = (error: DeviError) => void errors.push(error);
+    expect(await refresh(broken, "a", async () => 1, { onCacheError })).toBe(1);
+    expect(errors.map((error) => error.message)).toEqual(["broken", "broken"]);
+  });
+
+  test("replaces an entry that can't be read any more", async () => {
+    const store = new MemoryStore();
+    const limits = { now: 0, maxEntries: 10 };
+    const damaged = { key: "a", data: "{", etag: '"1"', updatedAt: 0, expiresAt: null, usedAt: 0 };
+    await store.write(damaged, limits);
+    const cache = createCache({ openStore: async () => store });
+    await refresh(cache, "a", async ({ etag }) => etag ?? "no etag", { onCacheError() {} });
+    expect((await cache.get("a"))?.value).toBe("no etag");
+  });
+});
+
+describe("etagFetch", () => {
+  let server: Bun.Server<undefined>;
+  let current = { body: "one", etag: 'W/"1"' };
+  const statuses: number[] = [];
+
+  beforeAll(() => {
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        if (new URL(request.url).pathname === "/broken") return new Response("", { status: 503 });
+        const isCurrent = request.headers.get("If-None-Match") === current.etag;
+        statuses.push(isCurrent ? 304 : 200);
+        const headers = { ETag: current.etag };
+        return isCurrent
+          ? new Response(null, { status: 304, headers })
+          : Response.json({ body: current.body, token: request.headers.get("X-Token") }, { headers });
+      },
+    });
+  });
+  afterAll(() => server.stop(true));
+
+  test("gets 200, then 304, then 200 with the changed value", async () => {
+    const fetcher = etagFetch<{ body: string }>(server.url, { headers: { "X-Token": "t" } });
+    const load = () => refresh(devi, "a", fetcher);
+    expect(await load()).toEqual({ body: "one", token: "t" } as { body: string });
+    expect(await load()).toMatchObject({ body: "one" });
+    current = { body: "two", etag: 'W/"2"' };
+    expect(await load()).toMatchObject({ body: "two" });
+    expect(await load()).toMatchObject({ body: "two" });
+    expect(statuses).toEqual([200, 304, 200, 304]);
+    expect(await devi.get("a")).toMatchObject({ value: { body: "two" }, etag: 'W/"2"' });
+  });
+
+  test("throws other statuses as DeviHttpError", async () => {
+    const failing = refresh(devi, "a", etagFetch(new URL("/broken", server.url)));
+    await expect(failing).rejects.toMatchObject({ name: "DeviHttpError", status: 503 });
+  });
+
+  test("reads the response with a custom parser", async () => {
+    const parse = async (response: Response) => new Uint8Array(await response.arrayBuffer());
+    const bytes = await refresh(devi, "bytes", etagFetch(server.url, { parse }));
+    expect(bytes).toBeInstanceOf(Uint8Array);
+  });
+});

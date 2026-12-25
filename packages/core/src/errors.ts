@@ -1,0 +1,29 @@
+/**
+ * - `closed`: the instance was closed.
+ * - `unavailable`: this environment has no storage, for example during server rendering.
+ * - `quota`: the device or browser has no space left for this app.
+ * - `storage`: anything else that went wrong while reading or writing.
+ */
+export type DeviErrorCode = "closed" | "unavailable" | "quota" | "storage";
+
+export class DeviError extends Error {
+  override readonly name = "DeviError";
+
+  constructor(
+    readonly code: DeviErrorCode,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+/** Give errors of the underlying storage one shape. */
+export function toDeviError(error: unknown): DeviError {
+  if (error instanceof DeviError) return error;
+  const message = error instanceof Error ? error.message : String(error);
+  const name = error instanceof Error ? error.name : "";
+  const isQuota =
+    name === "QuotaExceededError" || /database or disk is full/i.test(message);
+  return new DeviError(isQuota ? "quota" : "storage", message, { cause: error });
+}

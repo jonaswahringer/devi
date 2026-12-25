@@ -1,0 +1,28 @@
+{
+  "name": "@devi/web",
+  "version": "0.1.0",
+  "description": "devi for browsers, stored in IndexedDB",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonaswahringer/devi.git",
+    "directory": "packages/web"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@devi/core": "0.1.0"
+  }
+}
