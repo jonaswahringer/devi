@@ -26,7 +26,7 @@
     "@devi/core": "0.1.0"
   },
   "peerDependencies": {
-    "expo-sqlite": ">=14.0.0"
+    "expo-sqlite": ">=15.0.0"
   },
   "peerDependenciesMeta": {
     "expo-sqlite": {
