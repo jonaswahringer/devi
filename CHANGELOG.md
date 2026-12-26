@@ -27,6 +27,7 @@ First version that stores anything. Before, reads and writes did nothing.
 - An answer that arrives after `delete`, `clear` or the answer to a later request is not stored,
   also between tabs. For values loaded without `refresh`, there is `startedAt` in `set`.
 - Expired `session` entries leave the memory on their own.
+- A guide and a tested example for using devi without a query library, also during outages.
 
 ### Changed from the unreleased code
 

@@ -75,7 +75,8 @@ So `schema` is required: a stored value that does not fit is ignored and loaded 
 
 ## Sign out
 
-A request that is still running would write its result into the cleared cache, so cancel it first:
+Clear both caches. Cancel running requests first, so none of them shows its result afterwards. devi does not
+store an answer to a request from before `clear()` in any case.
 
 ```ts
 await queryClient.cancelQueries();
