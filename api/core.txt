@@ -8,6 +8,7 @@ export interface Devi {
     clear(): Promise<void>;
     keys(): Promise<string[]>;
     size(): Promise<number>;
+    reportCacheError(error: DeviError): void;
     close(): Promise<void>;
 }
 
@@ -41,6 +42,7 @@ export interface DeviOptions {
     maxSize?: number;
     version?: number;
     serializer?: DeviSerializer;
+    onCacheError?: (error: DeviError) => void;
 }
 
 export interface DeviSerializer {

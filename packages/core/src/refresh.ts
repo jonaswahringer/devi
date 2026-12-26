@@ -16,7 +16,10 @@ export type Fetcher<T> = (context: FetchContext<T>) => Promise<FetchResult<T>>;
 export interface RefreshOptions extends Omit<SetOptions, "etag" | "startedAt"> {
   /** Passed to the fetcher. Once aborted, nothing is written to the cache. */
   signal?: AbortSignal;
-  /** The cache failed, but the refresh goes on without it. Default: `console.warn`. */
+  /**
+   * The cache failed, but the refresh goes on without it. Called for every failure of this refresh,
+   * instead of the `onCacheError` of the devi instance.
+   */
   onCacheError?: (error: DeviError) => void;
 }
 
@@ -36,7 +39,8 @@ export async function refresh<T>(
   fetcher: Fetcher<T>,
   options: RefreshOptions = {},
 ): Promise<T> {
-  const { signal, onCacheError = warn, ttl, retention } = options;
+  const { signal, ttl, retention } = options;
+  const onCacheError = options.onCacheError ?? ((error) => devi.reportCacheError(error));
   const startedAt = timestamp();
 
   async function ignoringCacheErrors<R>(operation: Promise<R>): Promise<R | undefined> {
@@ -68,8 +72,4 @@ export async function refresh<T>(
     await ignoringCacheErrors(devi.set(key, value, { ttl, retention, etag, startedAt }));
   }
   return result.value;
-}
-
-export function warn(error: DeviError): void {
-  console.warn("[devi] The cache failed, continuing without it.", error);
 }

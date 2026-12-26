@@ -16,7 +16,8 @@ First version that stores anything. Before, reads and writes did nothing.
   recently used entries go first.
 - `version` in `createDevi`: raise it to leave stored values of an older app version behind.
 - `refresh` and `etagFetch`: ask the server with the ETag of the cached value and handle 304 and 200.
-- `DeviError` with a code for every way the cache can fail.
+- `DeviError` with a code for every way the cache can fail, and `onCacheError` in `createDevi` to hear
+  about failures that the app went on without.
 - A storage that does not answer never blocks an app: calls fail with the code `timeout` after half
   a second, and requests go out without the cache.
 - A lost database connection or worker is replaced without a reload.

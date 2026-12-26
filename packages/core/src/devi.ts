@@ -1,3 +1,5 @@
+import type { DeviError } from "./errors.ts";
+
 /**
  * Where an entry lives.
  *
@@ -63,6 +65,12 @@ export interface DeviOptions {
    */
   version?: number;
   serializer?: DeviSerializer;
+  /**
+   * Called when the cache failed and `refresh` or `useLocalFirstQuery` went on without it.
+   * The place to log problems in production. A problem that lasts is reported once.
+   * Errors of calls you make yourself, such as `get`, are thrown instead. Default: `console.warn`.
+   */
+  onCacheError?: (error: DeviError) => void;
 }
 
 /** An on-device cache. Every platform package returns this interface from `createDevi`. */
@@ -80,6 +88,11 @@ export interface Devi {
   clear(): Promise<void>;
   keys(): Promise<string[]>;
   size(): Promise<number>;
+  /**
+   * For code that goes on without the cache after an error, as `refresh` does:
+   * passes the error to `onCacheError`, unless that problem was reported before.
+   */
+  reportCacheError(error: DeviError): void;
   /** Release the database. Later calls reject with a `closed` error. */
   close(): Promise<void>;
 }
