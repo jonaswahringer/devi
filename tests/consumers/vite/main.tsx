@@ -13,6 +13,8 @@ const Item = z.object({ title: z.string() });
 type Item = z.infer<typeof Item>;
 
 const devi = createDevi();
+// For the test that looks for advice in the console.
+Object.assign(globalThis, { storeLargeValue: () => devi.set("large", "x".repeat(1_100_000)) });
 const queryClient = new QueryClient();
 
 function Visits() {

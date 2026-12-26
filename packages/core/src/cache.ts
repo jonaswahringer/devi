@@ -7,6 +7,7 @@ import type {
   RenewOptions,
   SetOptions,
 } from "./devi.ts";
+import { warnInDevelopment } from "./development.ts";
 import { DeviError, StoreLostError, toDeviError } from "./errors.ts";
 import { MemoryStore } from "./memoryStore.ts";
 import { type CallKind, ProblemReporter } from "./problemReporter.ts";
@@ -16,6 +17,9 @@ import { timestamp } from "./timestamp.ts";
 const DEFAULT_MAX_ENTRIES = 1000;
 const DEFAULT_MAX_SIZE = 50_000_000;
 const DEFAULT_VERSION = 1;
+
+/** Turning this much text into objects takes a few milliseconds on a slow device, and the app stands still. */
+const LARGE_TEXT_LENGTH = 1_000_000;
 
 /** Reads within this time don't write a new "last used" time, so most reads stay read-only. */
 const USED_AT_PRECISION_MS = 60_000;
@@ -82,6 +86,7 @@ class Cache implements Devi {
   async set(key: string, value: unknown, options: SetOptions = {}): Promise<void> {
     // Serialized before anything async, so later changes to the object are not stored.
     const data = this.#serialize(value);
+    if (typeof data === "string" && data.length > LARGE_TEXT_LENGTH) warnAboutLargeText(key, data);
     const ttl = validTtl(options.ttl ?? this.#ttl);
     const startedAt = options.startedAt ?? timestamp();
     const onlyIfCurrent = options.startedAt !== undefined;
@@ -253,6 +258,15 @@ class Cache implements Devi {
 /** An environment without storage does not get one later. Any other failure is worth another try. */
 function isPermanent(error: unknown): boolean {
   return error instanceof DeviError && error.code === "unavailable";
+}
+
+function warnAboutLargeText(key: string, text: string): void {
+  const megabytes = (text.length / 1_000_000).toFixed(1);
+  warnInDevelopment(
+    `size ${key}`,
+    `"${key}" is ${megabytes} MB of JSON. Reading or writing it can briefly freeze the app. ` +
+      "Consider splitting it into smaller entries, such as one per page of results.",
+  );
 }
 
 function expiry(now: number, ttl: number): number | null {
