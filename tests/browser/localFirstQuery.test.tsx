@@ -120,12 +120,15 @@ test("a disabled query shows the cache without a request", async () => {
   expect(api.answers).toEqual([200]);
 });
 
-test("works without a cache if IndexedDB is missing", async () => {
+test("works without a cache if IndexedDB is missing, and says so once", async () => {
+  const warnings: string[] = [];
+  page.on("console", (message) => void warnings.push(message.text()));
   await page.addInitScript(() => {
     Object.defineProperty(globalThis, "indexedDB", { value: undefined });
   });
   await page.goto(site.url.href);
   await expectPage("success idle one");
+  expect(warnings.filter((text) => text.startsWith("[devi]"))).toHaveLength(1);
   await page.reload();
   await expectPage("success idle one");
   expect(api.answers).toEqual([200, 200]);

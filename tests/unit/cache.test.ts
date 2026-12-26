@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { DeviOptions } from "@devi/core";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { type DeviOptions, refresh } from "@devi/core";
 import { createCache, DeviError, type Store, StoreLostError } from "@devi/core/internal";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 
@@ -57,6 +57,79 @@ describe("values", () => {
     const { devi } = createTestCache({ serializer });
     await devi.set("date", new Date(5));
     expect((await devi.get("date"))?.value).toEqual(new Date(5));
+  });
+});
+
+describe("reporting problems", () => {
+  class FragileStore extends MemoryStore {
+    failure: Error | undefined;
+    override async read(key: string) {
+      if (this.failure && this.failure.name !== "QuotaExceededError") throw this.failure;
+      return super.read(key);
+    }
+    override async write(...args: Parameters<MemoryStore["write"]>) {
+      if (this.failure) throw this.failure;
+      return super.write(...args);
+    }
+  }
+
+  function createReportingCache(options: DeviOptions = {}) {
+    const reported: string[] = [];
+    const store = new FragileStore();
+    const onCacheError = ({ code }: DeviError) => void reported.push(code);
+    const { devi } = createTestCache({ onCacheError, ...options }, store);
+    const load = (key = "a") => refresh(devi, key, async () => "value");
+    return { devi, store, reported, load };
+  }
+
+  test("reports a problem once while it lasts, and again if it comes back", async () => {
+    const { store, reported, load } = createReportingCache();
+    store.failure = new Error("damaged");
+    for (let i = 0; i < 3; i++) expect(await load()).toBe("value");
+    expect(reported).toEqual(["storage"]);
+    store.failure = undefined;
+    await load();
+    store.failure = new Error("damaged");
+    await load();
+    expect(reported).toEqual(["storage", "storage"]);
+  });
+
+  test("a full disk lasts until a write works, whatever is read meanwhile", async () => {
+    const { store, reported, load, devi } = createReportingCache();
+    store.failure = new DOMException("No space", "QuotaExceededError");
+    for (let i = 0; i < 3; i++) await load();
+    expect(reported).toEqual(["quota"]);
+    await expect(devi.set("a", 1)).rejects.toMatchObject({ code: "quota" });
+    expect(reported).toEqual(["quota"]);
+  });
+
+  test("a value that is too large is reported once for each key", async () => {
+    const { reported, load, devi } = createReportingCache({ maxSize: 8 });
+    for (const key of ["large 1", "large 2", "large 1", "a"]) {
+      await load(key);
+      await devi.set("b", 1);
+    }
+    expect(reported).toEqual(["quota", "quota"]);
+  });
+
+  test("errors of direct calls are thrown, not reported", async () => {
+    const { store, reported, devi } = createReportingCache();
+    store.failure = new Error("damaged");
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "storage" });
+    expect(reported).toEqual([]);
+  });
+
+  test("an onCacheError that throws does not stop the app", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const { store, load } = createReportingCache({
+      onCacheError: () => {
+        throw new Error("logging failed");
+      },
+    });
+    store.failure = new Error("damaged");
+    expect(await load()).toBe("value");
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockRestore();
   });
 });
 

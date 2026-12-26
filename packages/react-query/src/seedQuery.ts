@@ -1,5 +1,5 @@
 import type { Devi } from "@devi/core";
-import { DeviError, warn } from "@devi/core/internal";
+import { toDeviError } from "@devi/core/internal";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 /**
@@ -21,7 +21,7 @@ export async function seedQuery(
     queryClient.setQueryData(queryKey, entry.value, { updatedAt: entry.updatedAt });
   } catch (error) {
     // Without a cache the query simply starts empty.
-    warn(error as DeviError);
+    devi.reportCacheError(toDeviError(error));
   }
 }
 
