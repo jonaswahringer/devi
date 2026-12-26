@@ -201,6 +201,20 @@ describe("worker", () => {
     });
   }
 
+  test("is replaced by the page if its file loads slowly, before calls time out", async () => {
+    await context.route("**/worker.js", async (route) => {
+      await Bun.sleep(1000);
+      await route.continue().catch(() => {});
+    });
+    const page = await openTab(startSite());
+    const value = await page.evaluate(async () => {
+      await devi.set("a", 1);
+      return (await devi.get("a"))?.value;
+    });
+    expect(value).toBe(1);
+    expect(page.workers()).toHaveLength(0);
+  });
+
   test("keeps the page responsive while large values are written", async () => {
     const page = await openTab(startSite());
     const longestPause = await page.evaluate(async () => {

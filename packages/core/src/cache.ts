@@ -17,8 +17,11 @@ const DEFAULT_MAX_ENTRIES = 1000;
 /** Reads within this time don't write a new "last used" time, so most reads stay read-only. */
 const USED_AT_PRECISION_MS = 60_000;
 
-/** Beyond this, loading from the network is better than waiting for the cache. */
-const TIME_LIMIT_MS = 2000;
+/**
+ * Beyond this, loading from the network is better than waiting for the cache.
+ * A healthy storage answers within a few milliseconds, also right after opening.
+ */
+const TIME_LIMIT_MS = 500;
 
 export interface CacheConfig extends Omit<DeviOptions, "name"> {
   /** Called on first use, and again if it failed or if the store was lost. */

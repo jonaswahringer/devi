@@ -3,7 +3,7 @@ import { IndexedDbStore } from "./indexedDbStore.ts";
 import { WorkerFailure, WorkerStore } from "./workerStore.ts";
 
 /** Loading the worker takes one request. Well below the time limit of a call, so the page can still take over. */
-const WORKER_START_TIMEOUT_MS = 1500;
+const WORKER_START_TIMEOUT_MS = 300;
 
 /**
  * Open the database in a worker, or in the page if workers can't be used:
