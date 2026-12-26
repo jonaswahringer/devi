@@ -1,5 +1,5 @@
 /** Projects outside of this repository that install the packages the way users will. */
-import { cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { $ } from "bun";
@@ -104,9 +104,4 @@ async function freePort(): Promise<number> {
   const { port } = probe;
   await probe.stop(true);
   return port!;
-}
-
-/** All files below a folder, as relative paths. */
-export async function listFiles(directory: string): Promise<string[]> {
-  return readdir(directory, { recursive: true });
 }

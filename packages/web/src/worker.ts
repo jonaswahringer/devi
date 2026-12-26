@@ -1,4 +1,4 @@
-/** Entry point of the worker. The build bundles it into one file without imports. */
+/** Entry point of the worker. The build turns it into the text in `workerCode.ts`. */
 import { IndexedDbStore } from "./indexedDbStore.ts";
 import type { WorkerReply, WorkerRequest } from "./protocol.ts";
 import { createWorkerServer } from "./workerServer.ts";

@@ -10,21 +10,23 @@ export async function build(): Promise<void> {
 async function buildPackage(folder: PackageFolder): Promise<void> {
   await rm(packagePath(folder, "dist"), { recursive: true, force: true });
   await $`bunx tsc -p ${packagePath(folder)}`;
-  if (folder === "web") await bundleWorker();
+  if (folder === "web") await embedWorker();
 }
 
 /**
- * Not every bundler follows the imports of a worker file, and without a bundler the browser
- * can't resolve package names in it. So the published worker is a single file without imports.
+ * The worker is published as text inside the package and not as a file, see `openWebStore.ts`.
+ * It is minified here, because the bundler of an app does not look inside a string.
  */
-async function bundleWorker(): Promise<void> {
-  await Bun.build({
+async function embedWorker(): Promise<void> {
+  const { outputs } = await Bun.build({
     entrypoints: [packagePath("web", "src/worker.ts")],
-    outdir: packagePath("web", "dist"),
     target: "browser",
     format: "esm",
+    minify: true,
   });
-  await rm(packagePath("web", "dist/worker.d.ts"));
+  const code = JSON.stringify((await outputs[0]!.text()).trim());
+  await Bun.write(packagePath("web", "dist/workerCode.js"), `export const workerCode = ${code};\n`);
+  for (const file of ["worker.js", "worker.d.ts"]) await rm(packagePath("web", "dist", file));
 }
 
 if (import.meta.main) await build();

@@ -38,8 +38,8 @@ class FakeWorker extends EventTarget {
   }
 }
 
-function open(worker: FakeWorker, timeoutMs = 1000, silenceLimitMs?: number) {
-  return WorkerStore.open(worker as unknown as Worker, "test", timeoutMs, silenceLimitMs);
+function open(worker: FakeWorker, silenceLimitMs?: number) {
+  return WorkerStore.open(worker as unknown as Worker, "test", silenceLimitMs);
 }
 
 describe("a store behind the worker protocol", () => {
@@ -107,15 +107,25 @@ describe("worker protocol", () => {
     await expect(store.keys(0)).rejects.toMatchObject({ name: "WorkerFailure" });
   });
 
-  test("gives up on a worker that never starts, and stops it", async () => {
-    const worker = new FakeWorker(() => new Promise(() => {}));
-    await expect(open(worker, 10)).rejects.toMatchObject({ name: "WorkerFailure" });
+  test("a worker that the browser does not start makes the storage unavailable", async () => {
+    const worker = new FakeWorker(async () => new MemoryStore());
+    worker.isDead = true;
+    const opening = open(worker);
+    worker.crash();
+    await expect(opening).rejects.toMatchObject({ name: "DeviError", code: "unavailable" });
+    expect(worker.terminated).toBe(true);
+  });
+
+  test("gives up on a worker that never answers, and stops it", async () => {
+    const worker = new FakeWorker(async () => new MemoryStore());
+    worker.isDead = true;
+    await expect(open(worker, 20)).rejects.toMatchObject({ name: "WorkerFailure" });
     expect(worker.terminated).toBe(true);
   });
 
   test("gives up on a worker that ended without a word, and stops it", async () => {
     const worker = new FakeWorker(async () => new MemoryStore());
-    const store = await open(worker, 1000, 20);
+    const store = await open(worker, 20);
     worker.isDead = true;
     await expect(store.keys(0)).rejects.toMatchObject({ name: "WorkerFailure" });
     expect(worker.terminated).toBe(true);
@@ -128,7 +138,7 @@ describe("worker protocol", () => {
         return ["done"];
       }
     }
-    const store = await open(new FakeWorker(async () => new BusyStore()), 1000, 100);
+    const store = await open(new FakeWorker(async () => new BusyStore()), 100);
     expect(await store.keys(0)).toEqual(["done"]);
   });
 

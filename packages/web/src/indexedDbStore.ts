@@ -20,7 +20,7 @@ interface Removal {
   removedAt: number;
 }
 
-/** One IndexedDB database. Works in pages and in workers. */
+/** One IndexedDB database. Runs in the worker. */
 export class IndexedDbStore implements Store {
   readonly #name: string;
   #database: Promise<IDBDatabase> | undefined;
