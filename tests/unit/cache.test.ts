@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { DeviOptions } from "@devi/core";
-import { createCache, type Store } from "@devi/core/internal";
+import { createCache, type Store, StoreLostError } from "@devi/core/internal";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 
 const START = new Date("2026-01-01T00:00:00Z").getTime();
@@ -201,5 +201,94 @@ describe("opening and closing", () => {
     }
     const { devi } = createTestCache({}, new FullStore());
     await expect(devi.set("a", 1)).rejects.toMatchObject({ code: "quota" });
+  });
+});
+
+describe("a storage that stops answering", () => {
+  /** Answers only while the gate is open. */
+  class GatedStore extends MemoryStore {
+    gate = Promise.withResolvers<void>();
+    reads = 0;
+    override async read(key: string) {
+      this.reads += 1;
+      await this.gate.promise;
+      return super.read(key);
+    }
+    override async clear(removedAt: number) {
+      await this.gate.promise;
+      return super.clear(removedAt);
+    }
+  }
+
+  test("calls time out, further ones fail at once, and it recovers", async () => {
+    const store = new GatedStore();
+    const devi = createCache({ openStore: async () => store, timeLimitMs: 40 });
+    await devi.set("a", 1);
+    await expect(devi.get("a")).rejects.toMatchObject({ name: "DeviError", code: "timeout" });
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "timeout" });
+    await expect(devi.set("a", 2)).rejects.toMatchObject({ code: "timeout" });
+    expect(store.reads).toBe(1);
+    store.gate.resolve();
+    await Bun.sleep(1);
+    expect((await devi.get("a"))?.value).toBe(1);
+  });
+
+  test("a clear that timed out still happens later", async () => {
+    const store = new GatedStore();
+    const devi = createCache({ openStore: async () => store, timeLimitMs: 40 });
+    await devi.set("a", 1);
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "timeout" });
+    await expect(devi.clear()).rejects.toMatchObject({ code: "timeout" });
+    store.gate.resolve();
+    await Bun.sleep(1);
+    expect(await devi.keys()).toEqual([]);
+  });
+
+  test("many slow calls don't time out as long as they get done one by one", async () => {
+    class SlowStore extends MemoryStore {
+      #last: Promise<unknown> = Promise.resolve();
+      override read(key: string) {
+        const result = this.#last.then(() => Bun.sleep(10)).then(() => super.read(key));
+        this.#last = result;
+        return result;
+      }
+    }
+    const devi = createCache({ openStore: async () => new SlowStore(), timeLimitMs: 200 });
+    const reads = Array.from({ length: 40 }, () => devi.get("a"));
+    expect(await Promise.all(reads)).toHaveLength(40);
+  });
+
+  test("close does not wait forever", async () => {
+    const devi = createCache({ openStore: () => new Promise(() => {}), timeLimitMs: 40 });
+    devi.get("a").catch(() => {});
+    await expect(devi.close()).rejects.toMatchObject({ code: "timeout" });
+  });
+});
+
+describe("a lost store", () => {
+  test("is replaced, and waiting calls run again in order", async () => {
+    const working = new MemoryStore();
+    class LostStore extends MemoryStore {
+      override async write(): Promise<void> {
+        throw new StoreLostError("gone");
+      }
+    }
+    const stores = [new LostStore(), working];
+    let opened = 0;
+    const devi = createCache({ openStore: async () => stores[opened++]! });
+    await Promise.all([devi.set("a", 1), devi.set("a", 2), devi.set("b", 1)]);
+    expect((await devi.get("a"))?.value).toBe(2);
+    expect(await devi.keys()).toEqual(["a", "b"]);
+    expect(opened).toBe(2);
+  });
+
+  test("is reported if the next one is lost, too", async () => {
+    class LostStore extends MemoryStore {
+      override async read(): Promise<never> {
+        throw new StoreLostError("gone");
+      }
+    }
+    const devi = createCache({ openStore: async () => new LostStore() });
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "storage", message: "gone" });
   });
 });

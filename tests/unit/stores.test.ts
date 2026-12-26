@@ -1,4 +1,4 @@
-import { describe, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 import { SqliteStore } from "../../packages/mobile/dist/sqliteStore.js";
 import { openSqliteDatabase } from "../support/sqliteDatabase.ts";
@@ -16,3 +16,21 @@ for (const [platform, openStore] of Object.entries(platforms)) {
     }
   });
 }
+
+test("memory frees expired session entries without another call", async () => {
+  const store = new MemoryStore();
+  const now = Date.now();
+  const write = (key: string, expiresAt: number | null) =>
+    store.write(
+      { key, data: key, etag: null, updatedAt: now, expiresAt, usedAt: now, startedAt: now },
+      { now, maxEntries: 10 },
+    );
+  await write("late", now + 60_000);
+  await write("forever", null);
+  await write("soon", now + 20);
+  await Bun.sleep(1100);
+  // `read` returns expired records, too, as long as they are in memory.
+  expect(await store.read("soon")).toBeUndefined();
+  expect(await store.read("late")).toBeDefined();
+  expect(await store.read("forever")).toBeDefined();
+});

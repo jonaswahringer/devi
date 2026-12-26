@@ -1,6 +1,7 @@
 import type { Devi, DeviEntry, SetOptions } from "./devi.ts";
 import { type DeviError, toDeviError } from "./errors.ts";
 import { type FetchResult, isNotModified, toFetchResult } from "./fetchResult.ts";
+import { timestamp } from "./timestamp.ts";
 
 export interface FetchContext<T> {
   /** The cached value, if there is one. */
@@ -12,7 +13,7 @@ export interface FetchContext<T> {
 
 export type Fetcher<T> = (context: FetchContext<T>) => Promise<FetchResult<T>>;
 
-export interface RefreshOptions extends Omit<SetOptions, "etag"> {
+export interface RefreshOptions extends Omit<SetOptions, "etag" | "startedAt"> {
   /** Passed to the fetcher. Once aborted, nothing is written to the cache. */
   signal?: AbortSignal;
   /** The cache failed, but the refresh goes on without it. Default: `console.warn`. */
@@ -25,7 +26,9 @@ export interface RefreshOptions extends Omit<SetOptions, "etag"> {
  * - A new value replaces the entry.
  * - {@link notModified} keeps the value and restarts its lifetime.
  * - If the fetcher fails, the entry stays as it is and the error is thrown.
- * - If the cache fails, the fetched value is returned anyway.
+ * - If the entry was removed, or set by a later request, while this one was running,
+ *   the value is returned but not stored.
+ * - If the cache fails or does not answer in time, the fetched value is returned anyway.
  */
 export async function refresh<T>(
   devi: Devi,
@@ -34,6 +37,7 @@ export async function refresh<T>(
   options: RefreshOptions = {},
 ): Promise<T> {
   const { signal, onCacheError = warn, ttl, retention } = options;
+  const startedAt = timestamp();
 
   async function ignoringCacheErrors<R>(operation: Promise<R>): Promise<R | undefined> {
     try {
@@ -60,7 +64,8 @@ export async function refresh<T>(
   }
 
   if (!signal?.aborted) {
-    await ignoringCacheErrors(devi.set(key, result.value, { ttl, retention, etag: result.etag }));
+    const { value, etag } = result;
+    await ignoringCacheErrors(devi.set(key, value, { ttl, retention, etag, startedAt }));
   }
   return result.value;
 }

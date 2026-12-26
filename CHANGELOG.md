@@ -13,6 +13,12 @@ First version that stores anything. Before, reads and writes did nothing.
 - Lifetimes (`ttl`), a size limit (`maxEntries`) and entries that never touch the disk (`retention: "session"`).
 - `refresh` and `etagFetch`: ask the server with the ETag of the cached value and handle 304 and 200.
 - `DeviError` with a code for every way the cache can fail.
+- A storage that does not answer never blocks an app: calls fail with the code `timeout` after two
+  seconds, and requests go out without the cache.
+- A lost database connection or worker is replaced without a reload.
+- An answer that arrives after `delete`, `clear` or the answer to a later request is not stored,
+  also between tabs. For values loaded without `refresh`, there is `startedAt` in `set`.
+- Expired `session` entries leave the memory on their own.
 
 ### Changed from the unreleased code
 

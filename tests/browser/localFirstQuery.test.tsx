@@ -146,3 +146,23 @@ test("a changed query key shows the entry of the new key", async () => {
   await page.evaluate(() => globalThis.showId("unknown"));
   await expectPage("pending idle -");
 });
+
+test("a request goes out even if another tab blocks the storage", async () => {
+  await page.goto(site.url.href);
+  await expectPage("success idle one");
+  const otherTab = await context.newPage();
+  await otherTab.goto(site.url.href);
+  await otherTab.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("devi/default");
+      request.onsuccess = () => resolve(request.result);
+    });
+    // A transaction stays open as long as it gets new requests.
+    const entries = database.transaction("entries", "readwrite").objectStore("entries");
+    const block = () => void (entries.get("a").onsuccess = block);
+    block();
+  });
+  api = { ...api, body: "two", etag: '"2"' };
+  await page.reload();
+  await expectPage("success idle two");
+});

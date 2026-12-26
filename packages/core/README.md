@@ -30,11 +30,11 @@ Values can be anything JSON can express, or a `Uint8Array`.
 | Method | What it does |
 |--------|--------------|
 | `get(key)` | The `DeviEntry`: `key`, `value`, `etag`, `updatedAt`, `expiresAt`. `undefined` if missing or expired |
-| `set(key, value, options?)` | Replaces the entry. `SetOptions`: `ttl`, `retention`, `etag` |
+| `set(key, value, options?)` | Replaces the entry. `SetOptions`: `ttl`, `retention`, `etag`, `startedAt` |
 | `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches). `false` if there was nothing to renew |
 | `delete(key)`, `clear()` | Remove one entry, or all |
 | `keys()`, `size()` | Entries that have not expired |
-| `close()` | Releases the database. Later calls fail |
+| `close()` | Releases the database. Later calls fail. Call it for every instance you stop using, for example after the user signed out |
 
 `DeviOptions`, for every platform's `createDevi`:
 
@@ -76,7 +76,10 @@ show(await refresh(devi, "feed", etagFetch<Feed>("/api/feed"))); // then current
 
 - `RefreshOptions`: `ttl`, `retention`, `signal`, `onCacheError`.
 - After `signal` is aborted, nothing is written.
-- If the cache itself fails, the fetched value is returned anyway. `onCacheError` is told;
+- An outdated answer is returned, but not stored: if the entry was deleted, cleared or set by a later
+  request while this one was running, that stays. This also holds between tabs.
+  So after `clear()`, a request that is still running can't bring the data of the last user back.
+- If the cache itself fails or does not answer in time, the fetched value is returned anyway. `onCacheError` is told;
   by default that is a `console.warn`.
 - `EtagFetchOptions` are the options of `fetch`, plus `parse(response)` for anything other than JSON.
 - **Another origin:** the server has to allow the request header `If-None-Match`
@@ -97,6 +100,9 @@ await refresh(devi, "user:1", async ({ etag, signal }) => {
 });
 ```
 
+If you load a value without `refresh`, pass the time the request started, for the same protection
+against outdated answers: `devi.set(key, value, { startedAt })`.
+
 ## Errors
 
 Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
@@ -106,6 +112,7 @@ Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
 | `closed` | `close()` was called before |
 | `unavailable` | No storage in this environment, for example during server rendering |
 | `quota` | No space left. The old entry is still there |
+| `timeout` | The storage has not answered for two seconds. Until it does, calls fail at once. `delete` and `clear` still take effect then; a `set` that timed out may |
 | `storage` | Anything else. `cause` has the original error |
 
 `@devi/core/internal` is for the other devi packages only and can change in any release.

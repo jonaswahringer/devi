@@ -4,7 +4,9 @@
  */
 export { createCache } from "./cache.ts";
 export type { CacheConfig } from "./cache.ts";
-export { DeviError, toDeviError } from "./errors.ts";
+export { DeviError, StoreLostError, toDeviError } from "./errors.ts";
 export { warn } from "./refresh.ts";
-export { isExpired } from "./store.ts";
+export { isExpired, isOutdated, REMOVAL_LIFETIME_MS, removalId } from "./store.ts";
 export type { Limits, Renewal, Store, StoredRecord } from "./store.ts";
+export { latestPlausible } from "./timestamp.ts";
+export { Watchdog } from "./watchdog.ts";
