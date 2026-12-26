@@ -2,7 +2,7 @@
 
 import { etagFetch } from "@devi/core";
 import { useLocalFirstQuery } from "@devi/react-query";
-import type { Post } from "../lib/feed";
+import { Posts } from "../lib/feed";
 import { useLoadTimes } from "./useLoadTimes";
 
 const FEED_URL = "/api/feed";
@@ -10,7 +10,8 @@ const FEED_URL = "/api/feed";
 export function Feed() {
   const { data: posts, isFetching, dataUpdatedAt } = useLocalFirstQuery({
     queryKey: ["feed"],
-    queryFn: etagFetch<Post[]>(FEED_URL),
+    queryFn: etagFetch<Posts>(FEED_URL),
+    schema: Posts,
   });
   const { visibleAfter, answer } = useLoadTimes(FEED_URL, posts !== undefined, dataUpdatedAt);
 

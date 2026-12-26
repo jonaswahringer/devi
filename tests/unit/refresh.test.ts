@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type Devi, type DeviError, etagFetch, fresh, notModified, refresh } from "@devi/core";
 import { createCache } from "@devi/core/internal";
+import { z } from "zod";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 
 let devi: Devi;
@@ -128,6 +129,53 @@ describe("refresh", () => {
     const cache = createCache({ openStore: async () => store });
     await refresh(cache, "a", async ({ etag }) => etag ?? "no etag", { onCacheError() {} });
     expect((await cache.get("a"))?.value).toBe("no etag");
+  });
+});
+
+describe("refresh with a schema", () => {
+  const User = z.object({ name: z.string() });
+
+  test("uses a stored value that fits, and treats any other as missing", async () => {
+    await devi.set("a", { name: "Ada" }, { etag: '"1"' });
+    await refresh(devi, "a", async ({ cached }) => (expect(cached).toEqual({ name: "Ada" }), notModified()), {
+      schema: User,
+    });
+    await devi.set("a", { fullName: "Ada" }, { etag: '"1"' });
+    const value = await refresh(
+      devi,
+      "a",
+      async ({ cached, etag }) => {
+        expect([cached, etag]).toEqual([undefined, undefined]);
+        return { name: "Ada" };
+      },
+      { schema: User },
+    );
+    expect(value).toEqual({ name: "Ada" });
+    expect((await devi.get("a"))?.value).toEqual({ name: "Ada" });
+  });
+
+  test("goes on without the cache if the schema throws", async () => {
+    await devi.set("a", 1);
+    const schema = z.number().refine(() => {
+      throw new Error("mistake in the schema");
+    });
+    const errors: DeviError[] = [];
+    const onCacheError = (error: DeviError) => void errors.push(error);
+    expect(await refresh(devi, "a", async () => 2, { schema, onCacheError })).toBe(2);
+    expect(errors[0]?.message).toBe("mistake in the schema");
+  });
+
+  test("warns once if a value does not fit any more after JSON", async () => {
+    const warnings = spyOn(console, "warn").mockImplementation(() => {});
+    const schema = z.object({ at: z.date() });
+    for (let i = 0; i < 2; i++) {
+      await refresh(devi, "with a date", async () => ({ at: new Date() }), { schema });
+    }
+    await refresh(devi, "a", async () => ({ name: "Ada" }), { schema: User });
+    expect(warnings.mock.calls.map(([text]) => text)).toEqual([
+      expect.stringContaining('"with a date" does not fit its schema'),
+    ]);
+    warnings.mockRestore();
   });
 });
 

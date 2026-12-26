@@ -16,3 +16,4 @@ export { fresh, notModified } from "./fetchResult.ts";
 export type { FetchResult, Fresh, NotModified } from "./fetchResult.ts";
 export { refresh } from "./refresh.ts";
 export type { FetchContext, Fetcher, RefreshOptions } from "./refresh.ts";
+export type { Schema } from "./schema.ts";

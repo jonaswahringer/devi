@@ -1,6 +1,8 @@
-import type { Devi, DeviEntry, SetOptions } from "./devi.ts";
+import type { Devi, SetOptions } from "./devi.ts";
+import { isDevelopment } from "./development.ts";
 import { type DeviError, toDeviError } from "./errors.ts";
 import { type FetchResult, isNotModified, toFetchResult } from "./fetchResult.ts";
+import { getMatching, type Schema, warnIfNeverMatching } from "./schema.ts";
 import { timestamp } from "./timestamp.ts";
 
 export interface FetchContext<T> {
@@ -13,9 +15,14 @@ export interface FetchContext<T> {
 
 export type Fetcher<T> = (context: FetchContext<T>) => Promise<FetchResult<T>>;
 
-export interface RefreshOptions extends Omit<SetOptions, "etag" | "startedAt"> {
+export interface RefreshOptions<T = unknown> extends Omit<SetOptions, "etag" | "startedAt"> {
   /** Passed to the fetcher. Once aborted, nothing is written to the cache. */
   signal?: AbortSignal;
+  /**
+   * What the value looks like. A stored value that does not fit counts as missing, for example
+   * after an app update. Values from the fetcher are not checked.
+   */
+  schema?: Schema<T>;
   /**
    * The cache failed, but the refresh goes on without it. Called for every failure of this refresh,
    * instead of the `onCacheError` of the devi instance.
@@ -37,9 +44,9 @@ export async function refresh<T>(
   devi: Devi,
   key: string,
   fetcher: Fetcher<T>,
-  options: RefreshOptions = {},
+  options: RefreshOptions<T> = {},
 ): Promise<T> {
-  const { signal, ttl, retention } = options;
+  const { signal, schema, ttl, retention } = options;
   const onCacheError = options.onCacheError ?? ((error) => devi.reportCacheError(error));
   const startedAt = timestamp();
 
@@ -52,7 +59,7 @@ export async function refresh<T>(
     }
   }
 
-  const entry: DeviEntry<T> | undefined = await ignoringCacheErrors(devi.get<T>(key));
+  const entry = await ignoringCacheErrors(getMatching(devi, key, schema));
   const result = toFetchResult(
     await fetcher({ cached: entry?.value, etag: entry?.etag, signal }),
   );
@@ -70,6 +77,9 @@ export async function refresh<T>(
   if (!signal?.aborted) {
     const { value, etag } = result;
     await ignoringCacheErrors(devi.set(key, value, { ttl, retention, etag, startedAt }));
+    if (schema && isDevelopment()) {
+      await ignoringCacheErrors(warnIfNeverMatching(devi, key, schema));
+    }
   }
   return result.value;
 }
