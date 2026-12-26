@@ -143,18 +143,30 @@ export class IndexedDbStore implements Store {
     return this.#transact(mode, operation);
   }
 
-  /** Browsers may drop a connection at any time, for example in the background. Then reconnect once. */
+  /**
+   * Browsers may drop a connection at any time, for example in the background. A call that notices
+   * it before its transaction started reconnects. A transaction that was interrupted fails and is not
+   * repeated: later calls may be done already, and the repetition would undo them.
+   */
   async #transact<R>(
     mode: IDBTransactionMode,
     operation: (stores: Stores) => Promise<R>,
   ): Promise<R> {
-    const connection = this.#connect();
+    let connection = this.#connect();
+    let transaction: IDBTransaction | undefined;
     try {
-      return await transact(await connection, mode, operation);
+      transaction = begin(await connection, mode);
     } catch (error) {
       if (this.#isClosed || !isConnectionLoss(error)) throw error;
       this.#disconnect(connection);
-      return transact(await this.#connect(), mode, operation);
+      connection = this.#connect();
+    }
+    try {
+      transaction ??= begin(await connection, mode);
+      return await complete(transaction, operation);
+    } catch (error) {
+      if (isConnectionLoss(error)) this.#disconnect(connection);
+      throw error;
     }
   }
 
@@ -180,13 +192,15 @@ export class IndexedDbStore implements Store {
   }
 }
 
+function begin(database: IDBDatabase, mode: IDBTransactionMode): IDBTransaction {
+  return database.transaction([ENTRIES, VALUES, REMOVALS], mode);
+}
+
 /** Resolves once the transaction is committed, so a finished write is really stored. */
-async function transact<R>(
-  database: IDBDatabase,
-  mode: IDBTransactionMode,
+async function complete<R>(
+  transaction: IDBTransaction,
   operation: (stores: Stores) => Promise<R>,
 ): Promise<R> {
-  const transaction = database.transaction([ENTRIES, VALUES, REMOVALS], mode);
   const committed = commit(transaction);
   // If the operation throws, its error is reported and not the one of the aborted transaction.
   committed.catch(() => {});

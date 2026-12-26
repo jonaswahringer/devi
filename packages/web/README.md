@@ -43,7 +43,8 @@ leads here. `refresh` and `useLocalFirstQuery` go on with the network.
 - **One instance:** create devi once and share it. Every instance has its own worker, which takes about
   3 MB of memory in Chromium until you call `close()`.
 - **Long sessions:** if the browser drops the connection or ends the worker, for example in the
-  background, devi opens a new one. If the storage does not answer, calls fail with the code `timeout`
+  background, devi opens a new one. A call that the browser interrupts midway may fail with the code
+  `storage`; the next one works. If the storage does not answer, calls fail with the code `timeout`
   instead of waiting, and `refresh` and `useLocalFirstQuery` go on with the network.
 - **Tabs:** all tabs of an origin share the entries. `session` entries belong to one tab.
 - **Lifetime of the data:** browsers may delete it when space runs low, and Safari does so after seven

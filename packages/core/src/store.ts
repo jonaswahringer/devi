@@ -34,7 +34,7 @@ export interface Store {
   /** Returns expired records too. */
   read(key: string): Promise<StoredRecord | undefined>;
   /**
-   * Write a record, then prune.
+   * Write a record, then prune. Writes that overlap may prune once, after the last of them.
    *
    * With `onlyIfCurrent`, nothing is written if the record is {@link isOutdated}: the entry was
    * removed, or written by a later request, after `record.startedAt`.

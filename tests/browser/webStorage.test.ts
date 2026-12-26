@@ -294,6 +294,27 @@ describe("recovery", () => {
     expect(connections).toBe(2);
   });
 
+  test("an interrupted write fails, and nothing done after it is undone", async () => {
+    const page = await openTab(startSite());
+    await page.evaluate(() => devi.set("a", "old"));
+    await page.workers()[0]!.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        IDBObjectStore.prototype.put = put;
+        const request = put.apply(this, args);
+        request.addEventListener("success", () => this.transaction.abort());
+        return request;
+      };
+    });
+    const result = await page.evaluate(async () => {
+      const [written] = await Promise.allSettled([devi.set("a", "new"), devi.delete("a")]);
+      const a = await devi.get("a");
+      await devi.set("b", 1);
+      return { written: written.status, a, b: (await devi.get("b"))?.value };
+    });
+    expect(result).toEqual({ written: "rejected", a: undefined, b: 1 });
+  });
+
   test("starts another worker after one ended without an event", async () => {
     const page = await context.newPage();
     await page.addInitScript(() => {
