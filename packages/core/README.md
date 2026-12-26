@@ -112,7 +112,7 @@ Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
 | `closed` | `close()` was called before |
 | `unavailable` | No storage in this environment, for example during server rendering |
 | `quota` | No space left. The old entry is still there |
-| `timeout` | The storage has not answered for two seconds. Until it does, calls fail at once. `delete` and `clear` still take effect then; a `set` that timed out may |
+| `timeout` | The storage has not answered for half a second. Until it does, calls fail at once. `delete` and `clear` still take effect then; a `set` that timed out may |
 | `storage` | Anything else. `cause` has the original error |
 
 `@devi/core/internal` is for the other devi packages only and can change in any release.
