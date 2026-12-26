@@ -45,7 +45,7 @@ describe("grouped writes", () => {
 
 describe("SQLite", () => {
   const entry = (key: string, data: string, usedAt = 1) => ({
-    ...{ key, data, usedAt, etag: null, updatedAt: 1, startedAt: 1 },
+    ...{ key, data, usedAt, etag: null, updatedAt: 1, startedAt: 1, version: 1, size: 1 },
     expiresAt: key === "short" ? 10 : null,
   });
 
@@ -56,11 +56,11 @@ describe("SQLite", () => {
       (await database.getAllAsync<{ key: string }>("SELECT key FROM devi_values ORDER BY key", []))
         .map(({ key }) => key);
     for (const [i, key] of ["a", "b", "c", "short"].entries()) {
-      await store.write(entry(key, key, i), { now: 1, maxEntries: 10 });
+      await store.write(entry(key, key, i), { now: 1, maxEntries: 10, maxSize: 1_000_000 });
     }
     await store.remove("b");
     expect(await values()).toEqual(["a", "c", "short"]);
-    await store.prune({ now: 10, maxEntries: 1 });
+    await store.prune({ now: 10, maxEntries: 1, maxSize: 1_000_000 }, 1);
     expect(await values()).toEqual(["c"]);
     await store.clear(10);
     expect(await values()).toEqual([]);
@@ -69,7 +69,7 @@ describe("SQLite", () => {
   test("a write that fails halfway leaves the old entry in place", async () => {
     const database = openSqliteDatabase(":memory:");
     const store = await SqliteStore.open(database);
-    const limits = { now: 1, maxEntries: 10 };
+    const limits = { now: 1, maxEntries: 10, maxSize: 1_000_000 };
     await store.write(entry("a", "old"), limits);
     const { runAsync } = database;
     database.runAsync = async (sql, params) => {
@@ -89,8 +89,8 @@ test("memory frees expired session entries without another call", async () => {
   const now = Date.now();
   const write = (key: string, expiresAt: number | null) =>
     store.write(
-      { key, data: key, etag: null, updatedAt: now, expiresAt, usedAt: now, startedAt: now },
-      { now, maxEntries: 10 },
+      { key, data: key, etag: null, updatedAt: now, expiresAt, usedAt: now, startedAt: now, version: 1, size: 1 },
+      { now, maxEntries: 10, maxSize: 1_000_000 },
     );
   await write("late", now + 60_000);
   await write("forever", null);

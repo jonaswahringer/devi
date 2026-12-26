@@ -8,6 +8,7 @@ import { renderToString } from "react-dom/server";
 function Item() {
   const { status } = useLocalFirstQuery({
     queryKey: ["item"],
+    schema: "unchecked",
     queryFn: () => Promise.reject(new Error("must not run on the server")),
   });
   return <p>{status}</p>;

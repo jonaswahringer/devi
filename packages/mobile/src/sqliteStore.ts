@@ -31,10 +31,12 @@ const SCHEMA = `
     updatedAt INTEGER NOT NULL,
     expiresAt INTEGER,
     usedAt    INTEGER NOT NULL,
-    startedAt REAL NOT NULL
+    startedAt REAL NOT NULL,
+    version   INTEGER NOT NULL,
+    size      INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS devi_entries_by_expiry ON devi_entries (expiresAt);
-  CREATE INDEX IF NOT EXISTS devi_entries_by_use ON devi_entries (usedAt);
+  CREATE INDEX IF NOT EXISTS devi_entries_by_use ON devi_entries (usedAt, size);
   CREATE TABLE IF NOT EXISTS devi_values (
     key  TEXT PRIMARY KEY NOT NULL,
     data NOT NULL
@@ -72,7 +74,7 @@ export class SqliteStore implements Store {
   read(key: string): Promise<StoredRecord | undefined> {
     return this.#run(async () => {
       const record = await this.#database.getFirstAsync<StoredRecord>(
-        `SELECT key, data, etag, updatedAt, expiresAt, usedAt, startedAt
+        `SELECT key, data, etag, updatedAt, expiresAt, usedAt, startedAt, version, size
          FROM devi_entries JOIN devi_values USING (key) WHERE key = ?`,
         [key],
       );
@@ -84,12 +86,13 @@ export class SqliteStore implements Store {
     return this.#writes.add({ record, limits, onlyIfCurrent });
   }
 
-  renew(key: string, { now, expiresAt, etag }: Renewal): Promise<boolean> {
+  renew(key: string, { now, expiresAt, version, etag }: Renewal): Promise<boolean> {
     return this.#run(async () => {
       const { changes } = await this.#database.runAsync(
         `UPDATE devi_entries SET updatedAt = ?, expiresAt = ?, usedAt = ?
-         WHERE key = ? AND (expiresAt IS NULL OR expiresAt > ?) AND (? IS NULL OR etag = ?)`,
-        [now, expiresAt, now, key, now, etag ?? null, etag ?? null],
+         WHERE key = ? AND version = ? AND (expiresAt IS NULL OR expiresAt > ?)
+           AND (? IS NULL OR etag = ?)`,
+        [now, expiresAt, now, key, version, now, etag ?? null, etag ?? null],
       );
       return changes > 0;
     });
@@ -106,8 +109,9 @@ export class SqliteStore implements Store {
     });
   }
 
-  prune(limits: Limits): Promise<void> {
+  prune(limits: Limits, version: number): Promise<void> {
     return this.#run(async () => {
+      await this.#database.runAsync("DELETE FROM devi_entries WHERE version != ?", [version]);
       await this.#forgetRemovals(limits.now);
       await this.#prune(limits);
     });
@@ -120,11 +124,11 @@ export class SqliteStore implements Store {
     });
   }
 
-  keys(now: number): Promise<string[]> {
+  keys(now: number, version: number): Promise<string[]> {
     return this.#run(async () => {
       const rows = await this.#database.getAllAsync<{ key: string }>(
-        "SELECT key FROM devi_entries WHERE expiresAt IS NULL OR expiresAt > ?",
-        [now],
+        "SELECT key FROM devi_entries WHERE version = ? AND (expiresAt IS NULL OR expiresAt > ?)",
+        [version, now],
       );
       return rows.map((row) => row.key);
     });
@@ -151,19 +155,20 @@ export class SqliteStore implements Store {
   }
 
   async #storeWrite({ record, limits, onlyIfCurrent }: Write): Promise<void> {
-    const { key, data, etag, updatedAt, expiresAt, usedAt, startedAt } = record;
+    const { key, data, etag, updatedAt, expiresAt, usedAt, startedAt, version, size } = record;
     const unlessChangedAfter = onlyIfCurrent ? startedAt : Number.MAX_SAFE_INTEGER;
     const latest = latestPlausible(limits.now);
     const { changes } = await this.#database.runAsync(
-      `INSERT OR REPLACE INTO devi_entries (key, etag, updatedAt, expiresAt, usedAt, startedAt)
-       SELECT ?, ?, ?, ?, ?, ?
+      `INSERT OR REPLACE INTO devi_entries
+         (key, etag, updatedAt, expiresAt, usedAt, startedAt, version, size)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?
        WHERE NOT EXISTS (
          SELECT 1 FROM devi_entries WHERE key = ? AND startedAt > ? AND startedAt <= ?
        ) AND NOT EXISTS (
          SELECT 1 FROM devi_removals WHERE id IN (?, ?) AND removedAt >= ? AND removedAt <= ?
        )`,
       [
-        ...[key, etag, updatedAt, expiresAt, usedAt, startedAt],
+        ...[key, etag, updatedAt, expiresAt, usedAt, startedAt, version, size],
         ...[key, unlessChangedAfter, latest],
         ...[removalId(key), removalId(), unlessChangedAfter, latest],
       ],
@@ -175,13 +180,22 @@ export class SqliteStore implements Store {
     ]);
   }
 
-  async #prune({ now, maxEntries }: Limits): Promise<void> {
+  async #prune({ now, maxEntries, maxSize }: Limits): Promise<void> {
     await this.#database.runAsync("DELETE FROM devi_entries WHERE expiresAt <= ?", [now]);
+    const total = await this.#database.getFirstAsync<{ count: number; size: number }>(
+      "SELECT COUNT(*) AS count, TOTAL(size) AS size FROM devi_entries",
+      [],
+    );
+    if (!total || (total.count <= maxEntries && total.size <= maxSize)) return;
     await this.#database.runAsync(
       `DELETE FROM devi_entries WHERE key IN (
-         SELECT key FROM devi_entries ORDER BY usedAt DESC LIMIT -1 OFFSET ?
+         SELECT key FROM (
+           SELECT key, ROW_NUMBER() OVER latestFirst AS count, SUM(size) OVER latestFirst AS size
+           FROM devi_entries
+           WINDOW latestFirst AS (ORDER BY usedAt DESC, key ROWS UNBOUNDED PRECEDING)
+         ) WHERE count > ? OR size > ?
        )`,
-      [maxEntries],
+      [maxEntries, maxSize],
     );
   }
 

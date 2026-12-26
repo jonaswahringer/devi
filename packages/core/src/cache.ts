@@ -7,12 +7,19 @@ import type {
   RenewOptions,
   SetOptions,
 } from "./devi.ts";
+import { warnInDevelopment } from "./development.ts";
 import { DeviError, StoreLostError, toDeviError } from "./errors.ts";
 import { MemoryStore } from "./memoryStore.ts";
+import { type CallKind, ProblemReporter } from "./problemReporter.ts";
 import { isExpired, type Limits, type Store, type StoredRecord } from "./store.ts";
 import { timestamp } from "./timestamp.ts";
 
 const DEFAULT_MAX_ENTRIES = 1000;
+const DEFAULT_MAX_SIZE = 50_000_000;
+const DEFAULT_VERSION = 1;
+
+/** Turning this much text into objects takes a few milliseconds on a slow device, and the app stands still. */
+const LARGE_TEXT_LENGTH = 1_000_000;
 
 /** Reads within this time don't write a new "last used" time, so most reads stay read-only. */
 const USED_AT_PRECISION_MS = 60_000;
@@ -39,26 +46,33 @@ class Cache implements Devi {
   readonly #openStore: () => Promise<Store>;
   readonly #ttl: number;
   readonly #maxEntries: number;
+  readonly #maxSize: number;
+  readonly #version: number;
   readonly #serializer: DeviSerializer;
   readonly #guard: CallGuard;
+  readonly #problems: ProblemReporter;
   #persistent: Promise<Store> | undefined;
   #closed = false;
   #lastTick = 0;
 
-  constructor({ openStore, ttl, maxEntries, serializer, timeLimitMs }: CacheConfig) {
-    this.#openStore = openStore;
+  constructor(config: CacheConfig) {
+    const { ttl, maxEntries, maxSize, version, serializer, timeLimitMs } = config;
+    this.#openStore = config.openStore;
     this.#ttl = validTtl(ttl ?? Infinity);
     this.#maxEntries = validMaxEntries(maxEntries ?? DEFAULT_MAX_ENTRIES);
+    this.#maxSize = validMaxSize(maxSize ?? DEFAULT_MAX_SIZE);
+    this.#version = validVersion(version ?? DEFAULT_VERSION);
     this.#serializer = serializer ?? JSON;
+    this.#problems = new ProblemReporter(config.onCacheError);
     this.#guard = new CallGuard(timeLimitMs ?? TIME_LIMIT_MS);
   }
 
   get<T = unknown>(key: string): Promise<DeviEntry<T> | undefined> {
-    return this.#run(async (persistent) => {
+    return this.#run("read", async (persistent) => {
       const now = Date.now();
       for (const store of [this.#session, persistent]) {
         const record = await store.read(key);
-        if (!record || isExpired(record, now)) continue;
+        if (!record || record.version !== this.#version || isExpired(record, now)) continue;
         if (now - record.usedAt >= USED_AT_PRECISION_MS) {
           // Only affects which entry is evicted first, so the read neither waits nor fails.
           store.markUsed(key, this.#tick()).catch(() => {});
@@ -72,10 +86,17 @@ class Cache implements Devi {
   async set(key: string, value: unknown, options: SetOptions = {}): Promise<void> {
     // Serialized before anything async, so later changes to the object are not stored.
     const data = this.#serialize(value);
+    if (typeof data === "string" && data.length > LARGE_TEXT_LENGTH) warnAboutLargeText(key, data);
     const ttl = validTtl(options.ttl ?? this.#ttl);
     const startedAt = options.startedAt ?? timestamp();
     const onlyIfCurrent = options.startedAt !== undefined;
-    return this.#run(async (persistent) => {
+    const size = key.length + data.length;
+    if (size > this.#maxSize) {
+      const error = tooLargeError(key, this.#maxSize);
+      this.#problems.failed(error, undefined);
+      throw error;
+    }
+    return this.#run("write", async (persistent) => {
       const now = Date.now();
       const record: StoredRecord = {
         key,
@@ -85,6 +106,8 @@ class Cache implements Devi {
         expiresAt: expiry(now, ttl),
         usedAt: this.#tick(),
         startedAt,
+        version: this.#version,
+        size,
       };
       const [target, other] =
         options.retention === "session"
@@ -97,9 +120,9 @@ class Cache implements Devi {
 
   async renew(key: string, { etag, ttl }: RenewOptions = {}): Promise<boolean> {
     const lifetime = validTtl(ttl ?? this.#ttl);
-    return this.#run(async (persistent) => {
+    return this.#run("write", async (persistent) => {
       const now = Date.now();
-      const renewal = { now, expiresAt: expiry(now, lifetime), etag };
+      const renewal = { now, expiresAt: expiry(now, lifetime), etag, version: this.#version };
       const renewed = await Promise.all([
         this.#session.renew(key, renewal),
         persistent.renew(key, renewal),
@@ -110,28 +133,34 @@ class Cache implements Devi {
 
   delete(key: string): Promise<void> {
     const now = timestamp();
-    return this.#run(async (persistent) => {
+    return this.#run("write", async (persistent) => {
       await Promise.all([this.#session.remove(key, now), persistent.remove(key, now)]);
     }, "always");
   }
 
   clear(): Promise<void> {
     const now = timestamp();
-    return this.#run(async (persistent) => {
+    return this.#run("write", async (persistent) => {
       await Promise.all([this.#session.clear(now), persistent.clear(now)]);
     }, "always");
   }
 
   keys(): Promise<string[]> {
-    return this.#run(async (persistent) => {
+    return this.#run("read", async (persistent) => {
       const now = Date.now();
-      const keys = await Promise.all([this.#session.keys(now), persistent.keys(now)]);
+      const keys = await Promise.all(
+        [this.#session, persistent].map((store) => store.keys(now, this.#version)),
+      );
       return [...new Set(keys.flat())].sort();
     });
   }
 
   async size(): Promise<number> {
     return (await this.keys()).length;
+  }
+
+  reportCacheError(error: DeviError): void {
+    this.#problems.report(error);
   }
 
   async close(): Promise<void> {
@@ -151,15 +180,20 @@ class Cache implements Devi {
    * piling up. Removals are the exception (`always`): they have to take effect once it answers again.
    */
   async #run<R>(
+    kind: CallKind,
     operation: (persistent: Store) => Promise<R>,
     whenStalled: "fail" | "always" = "fail",
   ): Promise<R> {
-    if (this.#closed) throw new DeviError("closed", "This devi instance is closed.");
-    if (this.#guard.isStalled && whenStalled === "fail") throw this.#guard.timeoutError();
     try {
-      return await this.#guard.watch(this.#callStore(operation));
-    } catch (error) {
-      throw toDeviError(error);
+      if (this.#closed) throw new DeviError("closed", "This devi instance is closed.");
+      if (this.#guard.isStalled && whenStalled === "fail") throw this.#guard.timeoutError();
+      const result = await this.#guard.watch(this.#callStore(operation));
+      this.#problems.succeeded(kind);
+      return result;
+    } catch (cause) {
+      const error = toDeviError(cause);
+      this.#problems.failed(error, kind);
+      throw error;
     }
   }
 
@@ -178,7 +212,7 @@ class Cache implements Devi {
   #open(): Promise<Store> {
     if (!this.#persistent) {
       const opening = this.#openStore().then(async (store) => {
-        await store.prune(this.#limits());
+        await store.prune(this.#limits(), this.#version);
         return store;
       });
       opening.catch((error) => {
@@ -190,7 +224,7 @@ class Cache implements Devi {
   }
 
   #limits(): Limits {
-    return { now: Date.now(), maxEntries: this.#maxEntries };
+    return { now: Date.now(), maxEntries: this.#maxEntries, maxSize: this.#maxSize };
   }
 
   /** Strictly increasing, so entries written within one millisecond still have an order. */
@@ -226,6 +260,15 @@ function isPermanent(error: unknown): boolean {
   return error instanceof DeviError && error.code === "unavailable";
 }
 
+function warnAboutLargeText(key: string, text: string): void {
+  const megabytes = (text.length / 1_000_000).toFixed(1);
+  warnInDevelopment(
+    `size ${key}`,
+    `"${key}" is ${megabytes} MB of JSON. Reading or writing it can briefly freeze the app. ` +
+      "Consider splitting it into smaller entries, such as one per page of results.",
+  );
+}
+
 function expiry(now: number, ttl: number): number | null {
   return ttl === Infinity ? null : now + ttl;
 }
@@ -240,4 +283,21 @@ function validMaxEntries(maxEntries: number): number {
     throw new RangeError(`maxEntries must be a whole number of at least 1, got ${maxEntries}.`);
   }
   return maxEntries;
+}
+
+function validMaxSize(maxSize: number): number {
+  if (!(maxSize > 0)) throw new RangeError(`maxSize must be more than 0 bytes, got ${maxSize}.`);
+  // Not every database takes `Infinity`.
+  return Math.min(maxSize, Number.MAX_SAFE_INTEGER);
+}
+
+function validVersion(version: number): number {
+  if (!Number.isSafeInteger(version)) {
+    throw new RangeError(`version must be a whole number, got ${version}.`);
+  }
+  return version;
+}
+
+function tooLargeError(key: string, maxSize: number): DeviError {
+  return new DeviError("quota", `The value of "${key}" is larger than maxSize (${maxSize} bytes).`);
 }

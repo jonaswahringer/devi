@@ -180,7 +180,7 @@ test("no value stays behind without its entry", async () => {
         const request = database.transaction(store).objectStore(store).getAllKeys();
         request.onsuccess = () => resolve(request.result);
       });
-    const result = [await keys("entries"), await keys("values")];
+    const result = [await keys("details"), await keys("values")];
     database.close();
     return result;
   });

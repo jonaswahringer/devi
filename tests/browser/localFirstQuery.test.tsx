@@ -112,6 +112,17 @@ test("staleTime also holds after a reload", async () => {
   expect(api.answers).toEqual([200]);
 });
 
+test("an app update that expects another shape loads the value again", async () => {
+  await page.goto(site.url.href);
+  await expectPage("success idle one");
+  // The server did not change, so with the old ETag it would answer 304 and the old value would stay.
+  await page.goto(`${site.url}?app=new`);
+  await expectPage("success idle ONE");
+  await page.reload();
+  await expectPage("success idle ONE");
+  expect(api.answers).toEqual([200, 200, 304]);
+});
+
 test("a disabled query shows the cache without a request", async () => {
   await page.goto(site.url.href);
   await expectPage("success idle one");
@@ -120,12 +131,15 @@ test("a disabled query shows the cache without a request", async () => {
   expect(api.answers).toEqual([200]);
 });
 
-test("works without a cache if IndexedDB is missing", async () => {
+test("works without a cache if IndexedDB is missing, and says so once", async () => {
+  const warnings: string[] = [];
+  page.on("console", (message) => void warnings.push(message.text()));
   await page.addInitScript(() => {
     Object.defineProperty(globalThis, "indexedDB", { value: undefined });
   });
   await page.goto(site.url.href);
   await expectPage("success idle one");
+  expect(warnings.filter((text) => text.startsWith("[devi]"))).toHaveLength(1);
   await page.reload();
   await expectPage("success idle one");
   expect(api.answers).toEqual([200, 200]);
@@ -156,7 +170,7 @@ test("a request goes out even if another tab blocks the storage", async () => {
       request.onsuccess = () => resolve(request.result);
     });
     // A transaction stays open as long as it gets new requests.
-    const entries = database.transaction("entries", "readwrite").objectStore("entries");
+    const entries = database.transaction("details", "readwrite").objectStore("details");
     const block = () => void (entries.get("a").onsuccess = block);
     block();
   });

@@ -6,12 +6,15 @@ import { createDevi } from "@devi/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import * as v from "valibot";
+import { z } from "zod";
 
-interface Item {
-  title: string;
-}
+const Item = z.object({ title: z.string() });
+type Item = z.infer<typeof Item>;
 
 const devi = createDevi();
+// For the test that looks for advice in the console.
+Object.assign(globalThis, { storeLargeValue: () => devi.set("large", "x".repeat(1_100_000)) });
 const queryClient = new QueryClient();
 
 function Visits() {
@@ -34,10 +37,21 @@ function ItemTitle() {
   const { data } = useLocalFirstQuery({
     queryKey: ["item"],
     queryFn: async (): Promise<Item> => ({ title: "loaded" }),
+    schema: Item,
     select: (item) => item.title,
   });
   const title: string | undefined = data;
   return <p id="title">{title}</p>;
+}
+
+export function useTypesOnly(): void {
+  const query = { queryKey: ["item"], queryFn: async (): Promise<Item> => ({ title: "" }) };
+  useLocalFirstQuery({ ...query, schema: v.object({ title: v.string() }) });
+  useLocalFirstQuery({ ...query, schema: "unchecked" });
+  // @ts-expect-error The schema is required.
+  useLocalFirstQuery(query);
+  // @ts-expect-error The schema describes something else.
+  useLocalFirstQuery({ ...query, schema: z.object({ name: z.string() }) });
 }
 
 export async function typesOnly(): Promise<void> {

@@ -11,16 +11,22 @@ export interface StoredRecord {
   usedAt: number;
   /** When the request that led to this value started, or when it was written without one. */
   startedAt: number;
+  /** Version of the app's data that this value belongs to. Other versions count as missing. */
+  version: number;
+  /** What the entry counts towards `maxSize`. */
+  size: number;
 }
 
 export interface Limits {
   now: number;
   maxEntries: number;
+  maxSize: number;
 }
 
 export interface Renewal {
   now: number;
   expiresAt: number | null;
+  version: number;
   /** Skip the renewal if the stored ETag differs. */
   etag?: string;
 }
@@ -31,7 +37,7 @@ export interface Renewal {
  * Calls take effect in the order they were made, and each call is atomic.
  */
 export interface Store {
-  /** Returns expired records too. */
+  /** Returns expired records and those of other versions, too. */
   read(key: string): Promise<StoredRecord | undefined>;
   /**
    * Write a record, then prune.
@@ -44,12 +50,15 @@ export interface Store {
   markUsed(key: string, now: number): Promise<void>;
   /** With `removedAt`, the store remembers the removal, for `onlyIfCurrent` writes. */
   remove(key: string, removedAt?: number): Promise<void>;
-  /** Called after opening. Remove expired records, then the least recently used ones beyond the limit. */
-  prune(limits: Limits): Promise<void>;
+  /**
+   * Called after opening. Remove records of other versions and expired ones, then the least
+   * recently used ones beyond the limits.
+   */
+  prune(limits: Limits, version: number): Promise<void>;
   /** Remove all records and remember when. */
   clear(removedAt: number): Promise<void>;
-  /** Keys of all records that have not expired. */
-  keys(now: number): Promise<string[]>;
+  /** Keys of all records of this version that have not expired. */
+  keys(now: number, version: number): Promise<string[]>;
   close(): Promise<void>;
 }
 

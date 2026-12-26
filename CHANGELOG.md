@@ -11,9 +11,16 @@ First version that stores anything. Before, reads and writes did nothing.
 - `@devi/web`: storage in IndexedDB, in a worker, shared between tabs. The worker is part of the package,
   so there is no file to serve. A Content Security Policy has to allow it with `worker-src blob:`.
 - `@devi/mobile`: storage in SQLite for Expo apps, without web code.
-- Lifetimes (`ttl`), a size limit (`maxEntries`) and entries that never touch the disk (`retention: "session"`).
+- Lifetimes (`ttl`) and entries that never touch the disk (`retention: "session"`).
+- Limits for the number of entries (`maxEntries`, 1000) and their size (`maxSize`, 50 MB). The least
+  recently used entries go first.
+- `schema` in `useLocalFirstQuery` (required) and `refresh`: a stored value that does not fit, for
+  example after an app update, is loaded again.
+- During development, a warning for JSON values above 1 MB, which can briefly freeze an app.
+- `version` in `createDevi`: raise it to leave stored values of an older app version behind.
 - `refresh` and `etagFetch`: ask the server with the ETag of the cached value and handle 304 and 200.
-- `DeviError` with a code for every way the cache can fail.
+- `DeviError` with a code for every way the cache can fail, and `onCacheError` in `createDevi` to hear
+  about failures that the app went on without.
 - A storage that does not answer never blocks an app: calls fail with the code `timeout` after half
   a second, and requests go out without the cache.
 - A lost database connection or worker is replaced without a reload.

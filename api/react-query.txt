@@ -2,6 +2,7 @@
 
 export interface LocalFirstQueryOptions<TQueryFnData, TData = TQueryFnData> extends Omit<UseQueryOptions<TQueryFnData, Error, TData, QueryKey>, "queryFn" | "enabled" | "initialData" | "initialDataUpdatedAt" | "persister"> {
     queryFn: Fetcher<TQueryFnData>;
+    schema: Schema<TQueryFnData> | "unchecked";
     enabled?: boolean;
     cacheKey?: string;
     ttl?: number;

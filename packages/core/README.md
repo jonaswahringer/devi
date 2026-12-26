@@ -25,6 +25,10 @@ entry?.value; // { name: "Ada" }
 
 Values can be anything JSON can express, or a `Uint8Array`.
 
+Keep single JSON values small, for example one entry per page of a feed: turning 5 MB of text into objects
+takes about 5 ms on a fast computer and over 20 ms on a slow one, and nothing else happens meanwhile.
+Above 1 MB, devi warns in the console during development. The total size of the cache does not matter for this.
+
 `createDevi` returns a `Devi`:
 
 | Method | What it does |
@@ -34,6 +38,7 @@ Values can be anything JSON can express, or a `Uint8Array`.
 | `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches). `false` if there was nothing to renew |
 | `delete(key)`, `clear()` | Remove one entry, or all |
 | `keys()`, `size()` | Entries that have not expired |
+| `reportCacheError(error)` | For your own code that goes on without the cache: passes the error to `onCacheError` |
 | `close()` | Releases the database. Later calls fail. Call it for every instance you stop using, for example after the user signed out |
 
 `DeviOptions`, for every platform's `createDevi`:
@@ -43,7 +48,10 @@ Values can be anything JSON can express, or a `Uint8Array`.
 | `name` | `"default"` | Database name. Different names never share entries, for example one per signed-in user |
 | `ttl` | `Infinity` | Default lifetime in milliseconds (`TtlOptions`) |
 | `maxEntries` | `1000` | Beyond this, the least recently used entries are removed |
+| `maxSize` | `50_000_000` | The same for the size in bytes (50 MB). Approximate: a character of text counts as one byte. A single value that is larger is refused with the code `quota` |
+| `version` | `1` | Version of your data, a whole number. Raise it when stored values change their shape or meaning: devi ignores entries of any other version and removes them on the next start |
 | `serializer` | `JSON` | A `DeviSerializer` with `stringify` and `parse`, such as `superjson` |
+| `onCacheError` | `console.warn` | Called when the cache failed and the app went on without it, see [Errors](#errors) |
 
 ### Retention
 
@@ -51,6 +59,8 @@ Values can be anything JSON can express, or a `Uint8Array`.
 |-------------|--------|------------|
 | `"persistent"` (default) | on disk | expiry, removal, or the user clearing the app's data |
 | `"session"` | in memory only, never on disk | a reload or restart, too |
+
+`session` entries have the same limits, counted on their own.
 
 Devi does not encrypt. Keep secrets out of persistent entries.
 
@@ -74,13 +84,17 @@ show(await refresh(devi, "feed", etagFetch<Feed>("/api/feed"))); // then current
 | 304 | keeps the value and restarts its lifetime | resolves to the cached value |
 | anything else | stays as it is | throws a `DeviHttpError` with `status` and `response` |
 
-- `RefreshOptions`: `ttl`, `retention`, `signal`, `onCacheError`.
+- `RefreshOptions`: `ttl`, `retention`, `signal`, `schema`, `onCacheError`.
+- `schema` (`Schema`) says what the value looks like, with Zod, Valibot or any other library that follows
+  [Standard Schema](https://standardschema.dev). A stored value that does not fit, for example after an
+  app update, counts as missing. It has to describe the value after JSON, where a `Date` is text.
+  `devi.get` does not check anything.
 - After `signal` is aborted, nothing is written.
 - An outdated answer is returned, but not stored: if the entry was deleted, cleared or set by a later
   request while this one was running, that stays. This also holds between tabs.
   So after `clear()`, a request that is still running can't bring the data of the last user back.
-- If the cache itself fails or does not answer in time, the fetched value is returned anyway. `onCacheError` is told;
-  by default that is a `console.warn`.
+- If the cache itself fails or does not answer in time, the fetched value is returned anyway, and the
+  `onCacheError` of the devi instance is told. Pass `onCacheError` to `refresh` to handle it there instead.
 - `EtagFetchOptions` are the options of `fetch`, plus `parse(response)` for anything other than JSON.
 - **Another origin:** the server has to allow the request header `If-None-Match`
   (`Access-Control-Allow-Headers`) and expose the response header `ETag`
@@ -111,8 +125,23 @@ Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
 |------|---------|
 | `closed` | `close()` was called before |
 | `unavailable` | No storage in this environment, for example during server rendering or because a [security policy](https://github.com/jonaswahringer/devi/tree/main/packages/web#content-security-policy) forbids it. devi does not try again until the app starts anew |
-| `quota` | No space left. The old entry is still there |
+| `quota` | No space left on the device, or the value is larger than `maxSize`. The old entry is still there |
 | `timeout` | The storage has not answered for half a second. Until it does, calls fail at once. `delete` and `clear` still take effect then; a `set` that timed out may |
 | `storage` | Anything else. `cause` has the original error |
+
+### Problems in production
+
+A failing cache does not stop your app: `refresh` and `useLocalFirstQuery` go on with the network.
+To hear about it, pass `onCacheError` where you create devi, for example with an error tracker:
+
+```ts
+const devi = createDevi({
+  onCacheError: (error) => errorTracker.capture(error, { code: error.code }),
+});
+```
+
+- A problem that lasts is reported once, and again if it comes back after the cache worked.
+- Errors of your own calls, such as `devi.get`, are thrown and not reported here.
+- devi itself sends nothing anywhere.
 
 `@devi/core/internal` is for the other devi packages only and can change in any release.

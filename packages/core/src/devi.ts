@@ -1,3 +1,5 @@
+import type { DeviError } from "./errors.ts";
+
 /**
  * Where an entry lives.
  *
@@ -52,7 +54,23 @@ export interface DeviOptions {
   ttl?: number;
   /** Beyond this, the least recently used entries are removed. Default: 1000. */
   maxEntries?: number;
+  /**
+   * Beyond this many bytes, the least recently used entries are removed. Approximate: it counts one
+   * byte for each character of text. Default: 50,000,000 (50 MB).
+   */
+  maxSize?: number;
+  /**
+   * Version of your data. Raise it when the shape or meaning of stored values changes:
+   * entries of any other version are never returned, and removed on the next start. Default: 1.
+   */
+  version?: number;
   serializer?: DeviSerializer;
+  /**
+   * Called when the cache failed and `refresh` or `useLocalFirstQuery` went on without it.
+   * The place to log problems in production. A problem that lasts is reported once.
+   * Errors of calls you make yourself, such as `get`, are thrown instead. Default: `console.warn`.
+   */
+  onCacheError?: (error: DeviError) => void;
 }
 
 /** An on-device cache. Every platform package returns this interface from `createDevi`. */
@@ -70,6 +88,11 @@ export interface Devi {
   clear(): Promise<void>;
   keys(): Promise<string[]>;
   size(): Promise<number>;
+  /**
+   * For code that goes on without the cache after an error, as `refresh` does:
+   * passes the error to `onCacheError`, unless that problem was reported before.
+   */
+  reportCacheError(error: DeviError): void;
   /** Release the database. Later calls reject with a `closed` error. */
   close(): Promise<void>;
 }
