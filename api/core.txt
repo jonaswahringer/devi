@@ -25,7 +25,7 @@ export declare class DeviError extends Error {
     constructor(code: DeviErrorCode, message: string, options?: ErrorOptions);
 }
 
-export type DeviErrorCode = "closed" | "unavailable" | "quota" | "storage";
+export type DeviErrorCode = "closed" | "unavailable" | "quota" | "timeout" | "storage";
 
 export declare class DeviHttpError extends Error {
     readonly response: Response;
@@ -70,7 +70,7 @@ export interface NotModified {
     readonly [RESULT]: "not-modified";
 }
 
-export interface RefreshOptions extends Omit<SetOptions, "etag"> {
+export interface RefreshOptions extends Omit<SetOptions, "etag" | "startedAt"> {
     signal?: AbortSignal;
     onCacheError?: (error: DeviError) => void;
 }
@@ -84,6 +84,7 @@ export type Retention = "persistent" | "session";
 export interface SetOptions extends TtlOptions {
     retention?: Retention;
     etag?: string;
+    startedAt?: number;
 }
 
 export interface TtlOptions {

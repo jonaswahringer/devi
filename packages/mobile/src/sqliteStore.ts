@@ -1,4 +1,12 @@
-import type { Limits, Renewal, Store, StoredRecord } from "@devi/core/internal";
+import {
+  latestPlausible,
+  type Limits,
+  REMOVAL_LIFETIME_MS,
+  removalId,
+  type Renewal,
+  type Store,
+  type StoredRecord,
+} from "@devi/core/internal";
 
 /** The part of an `expo-sqlite` database that devi needs. */
 export interface SqliteDatabase {
@@ -20,10 +28,15 @@ const SCHEMA = `
     etag      TEXT,
     updatedAt INTEGER NOT NULL,
     expiresAt INTEGER,
-    usedAt    INTEGER NOT NULL
+    usedAt    INTEGER NOT NULL,
+    startedAt REAL NOT NULL
   );
   CREATE INDEX IF NOT EXISTS devi_entries_by_expiry ON devi_entries (expiresAt);
   CREATE INDEX IF NOT EXISTS devi_entries_by_use ON devi_entries (usedAt);
+  CREATE TABLE IF NOT EXISTS devi_removals (
+    id        TEXT PRIMARY KEY NOT NULL,
+    removedAt REAL NOT NULL
+  );
 `;
 
 /** One table in a SQLite database. */
@@ -43,20 +56,33 @@ export class SqliteStore implements Store {
   read(key: string): Promise<StoredRecord | undefined> {
     return this.#enqueue(async () => {
       const record = await this.#database.getFirstAsync<StoredRecord>(
-        "SELECT key, data, etag, updatedAt, expiresAt, usedAt FROM devi_entries WHERE key = ?",
+        `SELECT key, data, etag, updatedAt, expiresAt, usedAt, startedAt
+         FROM devi_entries WHERE key = ?`,
         [key],
       );
       return record ?? undefined;
     });
   }
 
-  write(record: StoredRecord, limits: Limits): Promise<void> {
+  write(record: StoredRecord, limits: Limits, onlyIfCurrent = false): Promise<void> {
     return this.#enqueue(async () => {
-      const { key, data, etag, updatedAt, expiresAt, usedAt } = record;
+      const { key, data, etag, updatedAt, expiresAt, usedAt, startedAt } = record;
+      // One statement, so no other connection can change the entry between check and write.
+      const unlessChangedAfter = onlyIfCurrent ? startedAt : Number.MAX_SAFE_INTEGER;
+      const latest = latestPlausible(limits.now);
       await this.#database.runAsync(
-        `INSERT OR REPLACE INTO devi_entries (key, data, etag, updatedAt, expiresAt, usedAt)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [key, data, etag, updatedAt, expiresAt, usedAt],
+        `INSERT OR REPLACE INTO devi_entries (key, data, etag, updatedAt, expiresAt, usedAt, startedAt)
+         SELECT ?, ?, ?, ?, ?, ?, ?
+         WHERE NOT EXISTS (
+           SELECT 1 FROM devi_entries WHERE key = ? AND startedAt > ? AND startedAt <= ?
+         ) AND NOT EXISTS (
+           SELECT 1 FROM devi_removals WHERE id IN (?, ?) AND removedAt >= ? AND removedAt <= ?
+         )`,
+        [
+          ...[key, data, etag, updatedAt, expiresAt, usedAt, startedAt],
+          ...[key, unlessChangedAfter, latest],
+          ...[removalId(key), removalId(), unlessChangedAfter, latest],
+        ],
       );
       await this.#prune(limits);
     });
@@ -77,16 +103,25 @@ export class SqliteStore implements Store {
     return this.#execute("UPDATE devi_entries SET usedAt = ? WHERE key = ?", [now, key]);
   }
 
-  remove(key: string): Promise<void> {
-    return this.#execute("DELETE FROM devi_entries WHERE key = ?", [key]);
+  remove(key: string, removedAt?: number): Promise<void> {
+    return this.#enqueue(async () => {
+      if (removedAt !== undefined) await this.#remember(removalId(key), removedAt);
+      await this.#database.runAsync("DELETE FROM devi_entries WHERE key = ?", [key]);
+    });
   }
 
   prune(limits: Limits): Promise<void> {
-    return this.#enqueue(() => this.#prune(limits));
+    return this.#enqueue(async () => {
+      await this.#forgetRemovals(limits.now);
+      await this.#prune(limits);
+    });
   }
 
-  clear(): Promise<void> {
-    return this.#execute("DELETE FROM devi_entries", []);
+  clear(removedAt: number): Promise<void> {
+    return this.#enqueue(async () => {
+      await this.#remember(removalId(), removedAt);
+      await this.#database.runAsync("DELETE FROM devi_entries", []);
+    });
   }
 
   keys(now: number): Promise<string[]> {
@@ -113,6 +148,21 @@ export class SqliteStore implements Store {
        )`,
       [maxEntries],
     );
+  }
+
+  /** Remembered before the entries go, so no outdated write fits in between. */
+  async #remember(id: string, removedAt: number): Promise<void> {
+    await this.#forgetRemovals(removedAt);
+    await this.#database.runAsync(
+      "INSERT OR REPLACE INTO devi_removals (id, removedAt) VALUES (?, ?)",
+      [id, removedAt],
+    );
+  }
+
+  async #forgetRemovals(now: number): Promise<void> {
+    await this.#database.runAsync("DELETE FROM devi_removals WHERE removedAt <= ?", [
+      now - REMOVAL_LIFETIME_MS,
+    ]);
   }
 
   async #execute(sql: string, params: SqliteValue[]): Promise<void> {

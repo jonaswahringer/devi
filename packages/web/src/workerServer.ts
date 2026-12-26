@@ -7,8 +7,10 @@ export function createWorkerServer(
   reply: (reply: WorkerReply) => void,
 ): (request: WorkerRequest) => Promise<void> {
   let store: Promise<Store> | undefined;
+  const running = new Set<Promise<unknown>>();
 
   async function call(request: WorkerRequest): Promise<unknown> {
+    if (request.method === "ping") return undefined;
     if (request.method === "open") {
       store = openStore(...request.args);
       await store;
@@ -19,8 +21,16 @@ export function createWorkerServer(
     if (typeof target[request.method] !== "function") {
       throw new Error(`Unknown method "${request.method}".`);
     }
+    // The page ends the worker after `close`, which would undo writes that are still running.
+    if (request.method === "close") await Promise.allSettled(running);
     const method = target[request.method] as (...args: unknown[]) => Promise<unknown>;
-    return method.apply(target, request.args);
+    const result = method.apply(target, request.args);
+    running.add(result);
+    try {
+      return await result;
+    } finally {
+      running.delete(result);
+    }
   }
 
   return async (request) => {

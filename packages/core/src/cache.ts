@@ -1,3 +1,4 @@
+import { CallGuard } from "./callGuard.ts";
 import type {
   Devi,
   DeviEntry,
@@ -6,18 +7,26 @@ import type {
   RenewOptions,
   SetOptions,
 } from "./devi.ts";
-import { DeviError, toDeviError } from "./errors.ts";
+import { DeviError, StoreLostError, toDeviError } from "./errors.ts";
 import { MemoryStore } from "./memoryStore.ts";
 import { isExpired, type Limits, type Store, type StoredRecord } from "./store.ts";
+import { timestamp } from "./timestamp.ts";
 
 const DEFAULT_MAX_ENTRIES = 1000;
 
 /** Reads within this time don't write a new "last used" time, so most reads stay read-only. */
 const USED_AT_PRECISION_MS = 60_000;
 
+/**
+ * Beyond this, loading from the network is better than waiting for the cache.
+ * A healthy storage answers within a few milliseconds, also right after opening.
+ */
+const TIME_LIMIT_MS = 500;
+
 export interface CacheConfig extends Omit<DeviOptions, "name"> {
-  /** Called on first use, and again if it failed. */
+  /** Called on first use, and again if it failed or if the store was lost. */
   openStore: () => Promise<Store>;
+  timeLimitMs?: number;
 }
 
 /** The caching policy shared by all platforms, on top of a platform's {@link Store}. */
@@ -31,15 +40,17 @@ class Cache implements Devi {
   readonly #ttl: number;
   readonly #maxEntries: number;
   readonly #serializer: DeviSerializer;
+  readonly #guard: CallGuard;
   #persistent: Promise<Store> | undefined;
   #closed = false;
   #lastTick = 0;
 
-  constructor({ openStore, ttl, maxEntries, serializer }: CacheConfig) {
+  constructor({ openStore, ttl, maxEntries, serializer, timeLimitMs }: CacheConfig) {
     this.#openStore = openStore;
     this.#ttl = validTtl(ttl ?? Infinity);
     this.#maxEntries = validMaxEntries(maxEntries ?? DEFAULT_MAX_ENTRIES);
     this.#serializer = serializer ?? JSON;
+    this.#guard = new CallGuard(timeLimitMs ?? TIME_LIMIT_MS);
   }
 
   get<T = unknown>(key: string): Promise<DeviEntry<T> | undefined> {
@@ -62,6 +73,8 @@ class Cache implements Devi {
     // Serialized before anything async, so later changes to the object are not stored.
     const data = this.#serialize(value);
     const ttl = validTtl(options.ttl ?? this.#ttl);
+    const startedAt = options.startedAt ?? timestamp();
+    const onlyIfCurrent = options.startedAt !== undefined;
     return this.#run(async (persistent) => {
       const now = Date.now();
       const record: StoredRecord = {
@@ -71,13 +84,14 @@ class Cache implements Devi {
         updatedAt: now,
         expiresAt: expiry(now, ttl),
         usedAt: this.#tick(),
+        startedAt,
       };
       const [target, other] =
         options.retention === "session"
           ? [this.#session, persistent]
           : [persistent, this.#session];
       // Both are issued at once: that way, overlapping calls take effect in call order.
-      await Promise.all([other.remove(key), target.write(record, this.#limits())]);
+      await Promise.all([other.remove(key), target.write(record, this.#limits(), onlyIfCurrent)]);
     });
   }
 
@@ -95,15 +109,17 @@ class Cache implements Devi {
   }
 
   delete(key: string): Promise<void> {
+    const now = timestamp();
     return this.#run(async (persistent) => {
-      await Promise.all([this.#session.remove(key), persistent.remove(key)]);
-    });
+      await Promise.all([this.#session.remove(key, now), persistent.remove(key, now)]);
+    }, "always");
   }
 
   clear(): Promise<void> {
+    const now = timestamp();
     return this.#run(async (persistent) => {
-      await Promise.all([this.#session.clear(), persistent.clear()]);
-    });
+      await Promise.all([this.#session.clear(now), persistent.clear(now)]);
+    }, "always");
   }
 
   keys(): Promise<string[]> {
@@ -123,16 +139,39 @@ class Cache implements Devi {
     this.#closed = true;
     await this.#session.close();
     // A store that never opened has nothing to release.
-    const persistent = await this.#persistent?.catch(() => undefined);
-    await persistent?.close();
+    const released = this.#persistent?.then(
+      (store) => store.close(),
+      () => {},
+    );
+    if (released) await this.#guard.watch(released);
   }
 
-  async #run<R>(operation: (persistent: Store) => Promise<R>): Promise<R> {
+  /**
+   * Run a call within the time limit. While the storage is stalled, calls fail at once instead of
+   * piling up. Removals are the exception (`always`): they have to take effect once it answers again.
+   */
+  async #run<R>(
+    operation: (persistent: Store) => Promise<R>,
+    whenStalled: "fail" | "always" = "fail",
+  ): Promise<R> {
     if (this.#closed) throw new DeviError("closed", "This devi instance is closed.");
+    if (this.#guard.isStalled && whenStalled === "fail") throw this.#guard.timeoutError();
     try {
-      return await operation(await this.#open());
+      return await this.#guard.watch(this.#callStore(operation));
     } catch (error) {
       throw toDeviError(error);
+    }
+  }
+
+  /** Every operation can safely run twice, so a lost store is replaced without the caller noticing. */
+  async #callStore<R>(operation: (persistent: Store) => Promise<R>): Promise<R> {
+    const opening = this.#open();
+    try {
+      return await operation(await opening);
+    } catch (error) {
+      if (!(error instanceof StoreLostError) || this.#closed) throw error;
+      if (this.#persistent === opening) this.#persistent = undefined;
+      return operation(await this.#open());
     }
   }
 
@@ -143,7 +182,7 @@ class Cache implements Devi {
         return store;
       });
       opening.catch(() => {
-        this.#persistent = undefined;
+        if (this.#persistent === opening) this.#persistent = undefined;
       });
       this.#persistent = opening;
     }
