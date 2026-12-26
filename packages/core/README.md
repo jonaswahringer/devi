@@ -35,7 +35,7 @@ Above 1 MB, devi warns in the console during development. The total size of the 
 | `get(key)` | The `DeviEntry`: `key`, `value`, `etag`, `updatedAt`, `expiresAt`. `undefined` if missing or expired |
 | `set(key, value, options?)` | Replaces the entry. `SetOptions`: `ttl`, `retention`, `etag`, `startedAt` |
 | `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches). `false` if there was nothing to renew |
-| `delete(key)`, `clear()` | Remove one entry, or all |
+| `delete(key)`, `clear()` | Remove one entry, or all. If they fail, the data may still be on the device: try again |
 | `keys()`, `size()` | Entries that have not expired |
 | `reportCacheError(error)` | For your own code that goes on without the cache: passes the error to `onCacheError` |
 | `close()` | Releases the database. Later calls fail. Call it for every instance you stop using, for example after the user signed out |

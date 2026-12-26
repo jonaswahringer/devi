@@ -16,14 +16,15 @@ const devi = createDevi(); // once, outside of any component
 export function App() {
   return (
     <DeviProvider devi={devi}>
-      <SignOut />
+      <RemoveSavedData />
     </DeviProvider>
   );
 }
 
-function SignOut() {
+function RemoveSavedData() {
   const devi = useDevi();
-  return <button onClick={() => devi.clear()}>Sign out</button>;
+  const remove = () => devi.clear().catch(() => alert("Could not confirm the removal. Please try again."));
+  return <button onClick={remove}>Remove saved data</button>;
 }
 ```
 

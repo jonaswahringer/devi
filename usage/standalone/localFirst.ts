@@ -34,7 +34,8 @@ export interface LocalFirst {
   /**
    * No more requests, tries or `onChange` calls, for example when the user leaves the page.
    * A cache write that has already started can still finish. So on sign out, call
-   * `await devi.clear()` after this.
+   * `await devi.clear()` after this. If that fails, the user's data may still be on the
+   * device: tell them, and let them try again.
    */
   stop(): void;
 }

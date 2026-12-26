@@ -74,13 +74,29 @@ So `schema` is required: a stored value that does not fit is ignored and loaded 
 
 ## Sign out
 
-First stop showing the components of the signed-in user, because they would load their data again.
+Put the user's id into every `queryKey` with private data, such as `["feed", userId]`. Then a user never
+gets the values of another one, even if removing them failed.
+
+On sign out, first stop showing the components of the user, because they would load their data again.
 Then clear devi before TanStack Query, so that no stored value gets back into the query cache:
 
 ```ts
-await queryClient.cancelQueries();
-await devi.clear();
-queryClient.clear();
+async function signOut() {
+  await queryClient.cancelQueries();
+  try {
+    await devi.clear();
+  } finally {
+    queryClient.clear();
+  }
+}
 ```
 
-devi does not store an answer to a request from before `clear()`.
+If `signOut` fails, the data of this user may still be on the device. Say that you could not confirm that
+it was removed, and offer a button that calls `signOut` again, which is safe. It depends on the `code` of
+the error whether that helps:
+
+- `timeout`: trying again helps, and the data may also be removed a little later without it.
+- `unavailable`: the browser gives devi no storage, so trying again does not help until the app starts
+  anew. Let the user go on. Data from before can still be there once the browser allows storage again.
+
+Once `clear()` worked, devi does not store an answer to a request from before it.
