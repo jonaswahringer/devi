@@ -1,10 +1,10 @@
-import type { Store } from "@devi/core/internal";
+import type { Store, StoredRecord } from "@devi/core/internal";
 import type { WorkerReply, WorkerRequest } from "./protocol.ts";
 
 /** Answers requests with the store that the first `open` request creates. */
 export function createWorkerServer(
   openStore: (name: string) => Promise<Store>,
-  reply: (reply: WorkerReply) => void,
+  reply: (reply: WorkerReply, transfer: Transferable[]) => void,
 ): (request: WorkerRequest) => Promise<void> {
   let store: Promise<Store> | undefined;
   const running = new Set<Promise<unknown>>();
@@ -35,10 +35,17 @@ export function createWorkerServer(
 
   return async (request) => {
     try {
-      reply({ id: request.id, ok: true, result: await call(request) });
+      const result = await call(request);
+      reply({ id: request.id, ok: true, result }, ownedBytes(result));
     } catch (error) {
       const { name, message } = error instanceof Error ? error : new Error(String(error));
-      reply({ id: request.id, ok: false, error: { name, message } });
+      reply({ id: request.id, ok: false, error: { name, message } }, []);
     }
   };
+}
+
+/** The bytes of a record that was read. They are handed to the page without a copy: the worker is done with them. */
+function ownedBytes(result: unknown): Transferable[] {
+  const data = (result as Partial<StoredRecord> | undefined)?.data;
+  return data instanceof Uint8Array ? [data.buffer as ArrayBuffer] : [];
 }

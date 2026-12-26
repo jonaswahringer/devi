@@ -3,6 +3,8 @@ import { IndexedDbStore } from "./indexedDbStore.ts";
 import type { WorkerReply, WorkerRequest } from "./protocol.ts";
 import { createWorkerServer } from "./workerServer.ts";
 
-const serve = createWorkerServer(IndexedDbStore.open, (reply: WorkerReply) => postMessage(reply));
+const serve = createWorkerServer(IndexedDbStore.open, (reply: WorkerReply, transfer) =>
+  postMessage(reply, { transfer }),
+);
 
 addEventListener("message", (event: MessageEvent<WorkerRequest>) => void serve(event.data));

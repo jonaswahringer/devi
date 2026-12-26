@@ -163,6 +163,30 @@ describe("reloads and tabs", () => {
   });
 });
 
+test("no value stays behind without its entry", async () => {
+  const page = await openTab(startSite(), { maxEntries: 2 });
+  const stored = await page.evaluate(async () => {
+    for (const key of ["evicted", "removed", "kept"]) await devi.set(key, key);
+    await devi.delete("removed");
+    await devi.set("expired", 1, { ttl: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await devi.set("new", 1);
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("devi/default");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const keys = (store: string) =>
+      new Promise<IDBValidKey[]>((resolve) => {
+        const request = database.transaction(store).objectStore(store).getAllKeys();
+        request.onsuccess = () => resolve(request.result);
+      });
+    const result = [await keys("entries"), await keys("values")];
+    database.close();
+    return result;
+  });
+  expect(stored).toEqual([["kept", "new"], ["kept", "new"]]);
+});
+
 describe("worker", () => {
   const strict = "default-src 'self'; script-src 'self' 'unsafe-inline'";
 
