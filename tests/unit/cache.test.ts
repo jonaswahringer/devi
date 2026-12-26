@@ -58,6 +58,29 @@ describe("values", () => {
     await devi.set("date", new Date(5));
     expect((await devi.get("date"))?.value).toEqual(new Date(5));
   });
+
+  test("says which value can't be stored or read", async () => {
+    const fail = () => {
+      throw new DeviError("storage", "bad format");
+    };
+    const store = new MemoryStore();
+    await createTestCache({}, store).devi.set("a", 1);
+    const { devi } = createTestCache({ serializer: { stringify: fail, parse: fail } }, store);
+    await expect(devi.set("a", 1)).rejects.toMatchObject({
+      name: "DeviError",
+      message: 'The value of "a" can\'t be stored: bad format',
+    });
+    await expect(devi.get("a")).rejects.toMatchObject({
+      name: "DeviError",
+      message: 'The value of "a" can\'t be read: bad format',
+    });
+    const bytes = new Uint8Array(1);
+    structuredClone(bytes, { transfer: [bytes.buffer] });
+    await expect(devi.set("bytes", bytes)).rejects.toMatchObject({
+      name: "DeviError",
+      message: expect.stringContaining('The value of "bytes" can\'t be stored: '),
+    });
+  });
 });
 
 describe("reporting problems", () => {

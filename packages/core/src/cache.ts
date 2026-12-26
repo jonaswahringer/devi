@@ -245,23 +245,30 @@ class Cache implements Devi {
   }
 
   #serialize(key: string, value: unknown): string | Uint8Array {
-    if (value instanceof Uint8Array) return new Uint8Array(value);
     try {
+      if (value instanceof Uint8Array) return new Uint8Array(value);
       const text = this.#serializer.stringify(value);
       if (typeof text === "string") return text;
     } catch (cause) {
-      const { message } = toDeviError(cause);
-      throw new DeviError("storage", `The value of "${key}" can't be stored: ${message}`, { cause });
+      throw valueError(key, "stored", toDeviError(cause).message, cause);
     }
-    throw new DeviError("storage", `The value of "${key}" can't be stored: it is ${typeof value}.`);
+    throw valueError(key, "stored", `it is ${typeof value}.`);
+  }
+
+  #parse(key: string, data: string | Uint8Array): unknown {
+    if (typeof data !== "string") return data;
+    try {
+      return this.#serializer.parse(data);
+    } catch (cause) {
+      throw valueError(key, "read", toDeviError(cause).message, cause);
+    }
   }
 
   #toEntry<T>(record: StoredRecord): DeviEntry<T> {
     const { key, data, etag, updatedAt, expiresAt } = record;
-    const value = typeof data === "string" ? this.#serializer.parse(data) : data;
     return {
       key,
-      value: value as T,
+      value: this.#parse(key, data) as T,
       etag: etag ?? undefined,
       updatedAt,
       expiresAt: expiresAt ?? undefined,
@@ -319,4 +326,9 @@ function validVersion(version: number): number {
 
 function tooLargeError(key: string, maxSize: number): DeviError {
   return new DeviError("quota", `The value of "${key}" is larger than maxSize (${maxSize} bytes).`);
+}
+
+/** Names the key, so that the problems of different values are told apart. */
+function valueError(key: string, action: "stored" | "read", reason: string, cause?: unknown): DeviError {
+  return new DeviError("storage", `The value of "${key}" can't be ${action}: ${reason}`, { cause });
 }
