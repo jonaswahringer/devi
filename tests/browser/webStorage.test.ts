@@ -49,29 +49,16 @@ async function startDevi(page: Page, options = {}): Promise<void> {
 }
 
 describe("store contract", () => {
-  for (const kind of ["in the page", "in a worker"] as const) {
-    describe(kind, () => {
-      for (const name of Object.keys(storeContract)) {
-        test(name, async () => {
-          const page = await context.newPage();
-          await page.goto(startSite());
-          await page.evaluate(
-            async ({ kind, name }) => {
-              const load = (file: string) => import(file);
-              const { storeContract } = await load("/tests/support/storeContract.ts");
-              const { IndexedDbStore } = await load("/packages/web/dist/indexedDbStore.js");
-              const { WorkerStore } = await load("/packages/web/dist/workerStore.js");
-              const startWorker = () =>
-                new Worker("/packages/web/dist/worker.js", { type: "module" });
-              const store = await (kind === "in the page"
-                ? IndexedDbStore.open("contract")
-                : WorkerStore.open(startWorker(), "contract", 3000));
-              await storeContract[name](store);
-            },
-            { kind, name },
-          );
-        });
-      }
+  for (const name of Object.keys(storeContract)) {
+    test(name, async () => {
+      const page = await context.newPage();
+      await page.goto(startSite());
+      await page.evaluate(async (name) => {
+        const load = (file: string) => import(file);
+        const { storeContract } = await load("/tests/support/storeContract.ts");
+        const { openWebStore } = await load("/packages/web/dist/openWebStore.js");
+        await storeContract[name](await openWebStore("contract"));
+      }, name);
     });
   }
 });
@@ -177,42 +164,56 @@ describe("reloads and tabs", () => {
 });
 
 describe("worker", () => {
-  const environments: Record<string, { site: TestSiteOptions; usesWorker: boolean }> = {
-    "is used by default": { site: {}, usesWorker: true },
-    "is replaced by the page if its file is missing": {
-      site: { serveWorker: false },
-      usesWorker: false,
-    },
-    "is replaced by the page if the security policy forbids it": {
-      site: { contentSecurityPolicy: "worker-src 'none'" },
-      usesWorker: false,
-    },
-  };
+  const strict = "default-src 'self'; script-src 'self' 'unsafe-inline'";
 
-  for (const [name, { site, usesWorker }] of Object.entries(environments)) {
+  for (const [name, contentSecurityPolicy] of [
+    ["starts without a security policy", undefined],
+    ["starts if the security policy allows it", `${strict}; worker-src 'self' blob:`],
+  ] as const) {
     test(name, async () => {
-      const page = await openTab(startSite(site));
+      const page = await openTab(startSite({ contentSecurityPolicy }));
       const value = await page.evaluate(async () => {
         await devi.set("a", 1);
         return (await devi.get("a"))?.value;
       });
       expect(value).toBe(1);
-      expect(page.workers()).toHaveLength(usesWorker ? 1 : 0);
+      expect(page.workers()).toHaveLength(1);
     });
   }
 
-  test("is replaced by the page if its file loads slowly, before calls time out", async () => {
-    await context.route("**/worker.js", async (route) => {
-      await Bun.sleep(1000);
-      await route.continue().catch(() => {});
+  for (const contentSecurityPolicy of [strict, "worker-src 'none'"]) {
+    test(`says what to do if the security policy forbids it: ${contentSecurityPolicy}`, async () => {
+      const page = await openTab(startSite({ contentSecurityPolicy }));
+      const result = await page.evaluate(async () => {
+        const starts: unknown[] = [];
+        globalThis.Worker = class extends Worker {
+          constructor(url: string | URL, options?: WorkerOptions) {
+            starts.push(url);
+            super(url, options);
+          }
+        };
+        const errors = [];
+        for (let i = 0; i < 2; i++) {
+          errors.push(await devi.get("a").catch(({ code, message }) => ({ code, message })));
+        }
+        const { refresh } = await import("@devi/core");
+        const value = await refresh(devi, "a", async () => "from the network", { onCacheError() {} });
+        return { errors, value, starts: starts.length };
+      });
+      const error = {
+        code: "unavailable",
+        message: expect.stringContaining("has to allow blob: workers"),
+      };
+      expect(result).toEqual({ errors: [error, error], value: "from the network", starts: 1 });
+      expect(page.workers()).toHaveLength(0);
     });
+  }
+
+  test("starts without a network once the page has loaded", async () => {
     const page = await openTab(startSite());
-    const value = await page.evaluate(async () => {
-      await devi.set("a", 1);
-      return (await devi.get("a"))?.value;
-    });
-    expect(value).toBe(1);
-    expect(page.workers()).toHaveLength(0);
+    await context.setOffline(true);
+    expect(await page.evaluate(async () => (await devi.set("a", 1), devi.keys()))).toEqual(["a"]);
+    expect(page.workers()).toHaveLength(1);
   });
 
   test("keeps the page responsive while large values are written", async () => {
@@ -245,20 +246,28 @@ describe("worker", () => {
 
 describe("recovery", () => {
   test("reconnects after the browser dropped the connection without an event", async () => {
-    const page = await openTab(startSite({ serveWorker: false }));
-    const values = await page.evaluate(async () => {
-      const connections: IDBDatabase[] = [];
+    const page = await openTab(startSite());
+    await page.evaluate(() => devi.set("a", 1));
+    const worker = page.workers()[0]!;
+    await worker.evaluate(() => {
+      const connections = new Set<IDBDatabase>();
       const transaction = IDBDatabase.prototype.transaction;
       IDBDatabase.prototype.transaction = function (...args) {
-        connections.push(this);
+        if (connections.size === 0) this.close();
+        connections.add(this);
         return transaction.apply(this, args);
       };
-      await devi.set("a", 1);
-      connections.at(-1)!.close();
-      const entries = await Promise.all([devi.get("a"), devi.get("a"), devi.set("b", 2)]);
-      return [entries[0]?.value, entries[1]?.value, new Set(connections).size];
+      Object.assign(globalThis, { connections });
     });
-    expect(values).toEqual([1, 1, 2]);
+    const values = await page.evaluate(async () => {
+      const entries = await Promise.all([devi.get("a"), devi.get("a"), devi.set("b", 2)]);
+      return [entries[0]?.value, entries[1]?.value];
+    });
+    expect(values).toEqual([1, 1]);
+    const connections = await worker.evaluate(
+      () => (globalThis as unknown as { connections: Set<IDBDatabase> }).connections.size,
+    );
+    expect(connections).toBe(2);
   });
 
   test("starts another worker after one ended without an event", async () => {
@@ -302,19 +311,21 @@ describe("recovery", () => {
 
 test("a write that fails halfway leaves the old entry in place", async () => {
   // Chromium has no working switch for a full disk, so the error is raised by hand.
-  const page = await openTab(startSite({ serveWorker: false }));
-  const result = await page.evaluate(async () => {
-    await devi.set("a", "old");
+  const page = await openTab(startSite());
+  await page.evaluate(() => devi.set("a", "old"));
+  await page.workers()[0]!.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (...args) {
+      IDBObjectStore.prototype.put = put;
       put.apply(this, args);
       throw new DOMException("No space", "QuotaExceededError");
     };
+  });
+  const result = await page.evaluate(async () => {
     const error = await devi.set("a", "new").then(
       () => undefined,
       ({ name, code }) => ({ name, code }),
     );
-    IDBObjectStore.prototype.put = put;
     return { error, value: (await devi.get("a"))?.value };
   });
   expect(result).toEqual({ error: { name: "DeviError", code: "quota" }, value: "old" });

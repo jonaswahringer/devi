@@ -15,13 +15,11 @@ const blankPage = `<!doctype html><title>devi test</title>
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 
 export interface TestSiteOptions {
-  /** `false` answers 404 for the worker file, as a bundler that loses it would. */
-  serveWorker?: boolean;
   contentSecurityPolicy?: string;
 }
 
 /** Serves the built packages without a bundler, on an empty page with an import map. */
-export function serveTestSite({ serveWorker = true, contentSecurityPolicy }: TestSiteOptions = {}) {
+export function serveTestSite({ contentSecurityPolicy }: TestSiteOptions = {}) {
   return Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -31,9 +29,6 @@ export function serveTestSite({ serveWorker = true, contentSecurityPolicy }: Tes
         const headers: Record<string, string> = { "Content-Type": "text/html" };
         if (contentSecurityPolicy) headers["Content-Security-Policy"] = contentSecurityPolicy;
         return new Response(blankPage, { headers });
-      }
-      if (pathname.endsWith("/worker.js") && !serveWorker) {
-        return new Response("Not found", { status: 404 });
       }
       const file = Bun.file(path.join(repoRoot, pathname));
       if (!(await file.exists())) return new Response("Not found", { status: 404 });

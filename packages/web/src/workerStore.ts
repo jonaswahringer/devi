@@ -1,4 +1,5 @@
 import {
+  DeviError,
   type Limits,
   type Renewal,
   type Store,
@@ -14,9 +15,20 @@ const SILENCE_LIMIT_MS = 2000;
 /** Running calls may finish before the worker is stopped, but not for longer than this. */
 const CLOSE_LIMIT_MS = 1000;
 
-/** The worker itself did not start or crashed, as opposed to an operation that failed inside it. */
+/** The worker itself ended or was given up, as opposed to an operation that failed inside it. */
 export class WorkerFailure extends StoreLostError {
   override readonly name = "WorkerFailure";
+}
+
+const CSP_GUIDE =
+  "https://github.com/jonaswahringer/devi/tree/main/packages/web#content-security-policy";
+
+/** The code of the worker is always there, so if it does not even start, the browser does not allow it. */
+export function blockedWorkerError(cause?: unknown): DeviError {
+  const message =
+    "Could not start the storage worker. If your site has a Content Security Policy, " +
+    `it has to allow blob: workers. See ${CSP_GUIDE}`;
+  return new DeviError("unavailable", message, { cause });
 }
 
 type WorkerPort = Pick<Worker, "postMessage" | "terminate" | "addEventListener">;
@@ -33,7 +45,8 @@ export class WorkerStore implements Store {
   readonly #watchdog: Watchdog;
   #isPinged = false;
   #lastId = 0;
-  #failure: WorkerFailure | undefined;
+  #hasAnswered = false;
+  #failure: Error | undefined;
 
   private constructor(worker: WorkerPort, silenceLimitMs: number) {
     this.#worker = worker;
@@ -43,32 +56,31 @@ export class WorkerStore implements Store {
     );
     worker.addEventListener("error", (event) => {
       event.preventDefault();
-      this.#fail((event as ErrorEvent).message || "The worker could not be loaded.");
+      if (!this.#hasAnswered) return this.#fail(blockedWorkerError());
+      this.#fail(new WorkerFailure((event as ErrorEvent).message || "The worker crashed."));
     });
-    worker.addEventListener("messageerror", () => this.#fail("A worker message was unreadable."));
+    worker.addEventListener("messageerror", () =>
+      this.#fail(new WorkerFailure("A worker message was unreadable.")),
+    );
   }
 
   /**
    * Open the database in the worker.
    *
-   * @throws {WorkerFailure} if the worker does not start within the time limit.
+   * @throws {DeviError} with the code `unavailable` if the browser does not allow the worker.
    */
   static async open(
     worker: WorkerPort,
     name: string,
-    timeoutMs: number,
     silenceLimitMs = SILENCE_LIMIT_MS,
   ): Promise<WorkerStore> {
     const store = new WorkerStore(worker, silenceLimitMs);
-    const timer = setTimeout(() => store.#fail("The worker did not start in time."), timeoutMs);
     try {
       await store.#request("open", [name]);
       return store;
     } catch (error) {
-      store.#fail("The worker could not open the database.");
+      store.#fail(new WorkerFailure("The worker could not open the database."));
       throw error;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -105,14 +117,15 @@ export class WorkerStore implements Store {
   }
 
   async close(): Promise<void> {
-    const timer = setTimeout(() => this.#fail("The worker did not close in time."), CLOSE_LIMIT_MS);
+    const giveUp = () => this.#fail(new WorkerFailure("The worker did not close in time."));
+    const timer = setTimeout(giveUp, CLOSE_LIMIT_MS);
     try {
       await this.#call("close");
     } catch {
       // Ending the worker releases everything, whatever went wrong inside it.
     } finally {
       clearTimeout(timer);
-      this.#fail("The worker is closed.");
+      this.#fail(new WorkerFailure("The worker is closed."));
     }
   }
 
@@ -131,6 +144,7 @@ export class WorkerStore implements Store {
   }
 
   #settle(reply: WorkerReply): void {
+    this.#hasAnswered = true;
     this.#isPinged = false;
     this.#watchdog.reset();
     const call = this.#pending.get(reply.id);
@@ -145,19 +159,19 @@ export class WorkerStore implements Store {
 
   /** A browser may end a worker without telling the page. A busy database still answers a ping. */
   #checkLife(): void {
-    if (this.#isPinged) return this.#fail("The worker does not answer any more.");
+    if (this.#isPinged) return this.#fail(new WorkerFailure("The worker does not answer any more."));
     this.#isPinged = true;
     this.#worker.postMessage({ id: 0, method: "ping", args: [] } satisfies WorkerRequest);
     this.#watchdog.start();
   }
 
   /** Give up the worker for good. Only the first reason counts. */
-  #fail(message: string): void {
+  #fail(reason: Error): void {
     if (this.#failure) return;
-    this.#failure = new WorkerFailure(message);
+    this.#failure = reason;
     this.#watchdog.stop();
     this.#worker.terminate();
-    for (const call of this.#pending.values()) call.reject(this.#failure);
+    for (const call of this.#pending.values()) call.reject(reason);
     this.#pending.clear();
   }
 }

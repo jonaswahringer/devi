@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import path from "node:path";
 import type { Browser } from "playwright-core";
-import { type Consumer, createConsumer, listFiles, type Server } from "../../scripts/consumer.ts";
+import { type Consumer, createConsumer, type Server } from "../../scripts/consumer.ts";
 import { launchChromium } from "../support/chromium.ts";
 
 let project: Consumer;
@@ -44,10 +44,8 @@ test("the types work", async () => {
   await project.run("tsc");
 }, 30_000);
 
-test("the production build works and includes the worker", async () => {
+test("the production build works", async () => {
   await project.run("vite", "build");
-  const files = await listFiles(path.join(project.directory, "dist"));
-  expect(files.some((file) => /worker.*\.js$/.test(file))).toBe(true);
   const server = await project.serve("vite", "preview", "--host", "127.0.0.1");
   try {
     expect(await visitTwice(server)).toEqual({ visits: ["1", "2"], workers: 1 });
@@ -59,9 +57,7 @@ test("the production build works and includes the worker", async () => {
 test("the dev server works", async () => {
   const server = await project.serve("vite", "--host", "127.0.0.1");
   try {
-    const { visits, workers } = await visitTwice(server);
-    expect(visits).toEqual(["1", "2"]);
-    console.log(`Vite dev server: ${workers ? "uses the worker" : "falls back to the page"}`);
+    expect(await visitTwice(server)).toEqual({ visits: ["1", "2"], workers: 1 });
   } finally {
     await server.stop();
   }

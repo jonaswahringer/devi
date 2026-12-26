@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { DeviOptions } from "@devi/core";
-import { createCache, type Store, StoreLostError } from "@devi/core/internal";
+import { createCache, DeviError, type Store, StoreLostError } from "@devi/core/internal";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 
 const START = new Date("2026-01-01T00:00:00Z").getTime();
@@ -183,6 +183,21 @@ describe("opening and closing", () => {
     await Bun.sleep(1);
     await devi.set("a", 1);
     expect(attempts).toBe(2);
+  });
+
+  test("does not try again where there is no storage", async () => {
+    let attempts = 0;
+    const devi = createCache({
+      openStore: async () => {
+        attempts += 1;
+        throw new DeviError("unavailable", "blocked");
+      },
+    });
+    for (let i = 0; i < 2; i++) {
+      await expect(devi.get("a")).rejects.toMatchObject({ code: "unavailable", message: "blocked" });
+      await Bun.sleep(1);
+    }
+    expect(attempts).toBe(1);
   });
 
   test("rejects calls after close", async () => {

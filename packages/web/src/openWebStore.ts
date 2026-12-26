@@ -1,32 +1,29 @@
 import { DeviError, type Store } from "@devi/core/internal";
-import { IndexedDbStore } from "./indexedDbStore.ts";
-import { WorkerFailure, WorkerStore } from "./workerStore.ts";
-
-/** Loading the worker takes one request. Well below the time limit of a call, so the page can still take over. */
-const WORKER_START_TIMEOUT_MS = 300;
+import { workerCode } from "./workerCode.ts";
+import { blockedWorkerError, WorkerStore } from "./workerStore.ts";
 
 /**
- * Open the database in a worker, or in the page if workers can't be used:
- * some bundlers, content security policies and embedded browsers don't allow them.
- * Both use the same database, so the entries are the same either way.
+ * Open the database in a worker, so storage never blocks the page.
+ *
+ * The code of the worker is part of this package instead of a file of its own. That way it is there
+ * whenever devi is, also without a network, and always has the same version.
  */
 export async function openWebStore(name: string): Promise<Store> {
-  if (typeof indexedDB === "undefined") {
-    throw new DeviError("unavailable", "IndexedDB is not available in this environment.");
+  if (typeof indexedDB === "undefined" || typeof Worker === "undefined") {
+    throw new DeviError("unavailable", "IndexedDB or Web Workers are not available in this environment.");
   }
+  const url = URL.createObjectURL(new Blob([workerCode], { type: "text/javascript" }));
   try {
-    return await WorkerStore.open(startWorker(), name, WORKER_START_TIMEOUT_MS);
-  } catch (error) {
-    if (!(error instanceof WorkerFailure)) throw error;
-    return IndexedDbStore.open(name);
+    return await WorkerStore.open(startWorker(url), name);
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
-function startWorker(): Worker {
+function startWorker(url: string): Worker {
   try {
-    // Bundlers look for exactly this expression to include the worker file.
-    return new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    return new Worker(url, { type: "module", name: "devi" });
   } catch (error) {
-    throw new WorkerFailure("Workers are not available.", { cause: error });
+    throw blockedWorkerError(error);
   }
 }

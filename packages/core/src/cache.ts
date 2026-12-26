@@ -24,7 +24,7 @@ const USED_AT_PRECISION_MS = 60_000;
 const TIME_LIMIT_MS = 500;
 
 export interface CacheConfig extends Omit<DeviOptions, "name"> {
-  /** Called on first use, and again if it failed or if the store was lost. */
+  /** Called on first use, and again if it failed or if the store was lost, but not after `unavailable`. */
   openStore: () => Promise<Store>;
   timeLimitMs?: number;
 }
@@ -181,8 +181,8 @@ class Cache implements Devi {
         await store.prune(this.#limits());
         return store;
       });
-      opening.catch(() => {
-        if (this.#persistent === opening) this.#persistent = undefined;
+      opening.catch((error) => {
+        if (this.#persistent === opening && !isPermanent(error)) this.#persistent = undefined;
       });
       this.#persistent = opening;
     }
@@ -219,6 +219,11 @@ class Cache implements Devi {
       expiresAt: expiresAt ?? undefined,
     };
   }
+}
+
+/** An environment without storage does not get one later. Any other failure is worth another try. */
+function isPermanent(error: unknown): boolean {
+  return error instanceof DeviError && error.code === "unavailable";
 }
 
 function expiry(now: number, ttl: number): number | null {
