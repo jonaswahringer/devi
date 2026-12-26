@@ -22,6 +22,7 @@
   "publishConfig": {
     "access": "public"
   },
+  "license": "MIT",
   "dependencies": {
     "@devi-cache/core": "0.1.0"
   }

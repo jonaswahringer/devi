@@ -124,4 +124,4 @@ Policy (lifetimes, retention, limits, ETags) lives in core, once. A platform onl
 
 ---
 
-wahringer – oss
+[MIT](./LICENSE) · wahringer – oss

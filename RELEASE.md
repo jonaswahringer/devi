@@ -4,14 +4,8 @@ Nothing has been published yet. `bun run check:release` lists what still blocks 
 
 ## Before the first release
 
-Two things need a decision:
-
-1. **Name.** `devi` on npm belongs to someone else, and the scope `@devi` is registered, with no public
-   package. Unless it is yours, choose another scope. Then replace `@devi/` in the whole repository,
-   run `bun install` and all checks.
-2. **License.** There is no LICENSE file, and only `core`, `react` and `react-query` name a license (MIT).
-   Put the chosen `LICENSE` in the root and in every package folder (npm only packs files from there)
-   and set `license` in every `package.json`.
+1. **The name on npm.** The packages are called `@devi-cache/…`. Create the free organization `devi-cache`
+   on npmjs.com, so that the scope is yours. It was still free on 2026-12-26.
 
 ## Every release
 
