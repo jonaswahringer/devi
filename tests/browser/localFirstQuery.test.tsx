@@ -124,7 +124,7 @@ test("a changed query key shows the entry of the new key", async () => {
 });
 
 test("a stored value that is still being read does not come back after a sign out", async () => {
-  await page.goto(site.url.href);
+  await page.goto(site.url);
   await expectPage("success idle one");
   await page.goto(`${site.url}?check=held`);
   await expectPage("pending idle -");

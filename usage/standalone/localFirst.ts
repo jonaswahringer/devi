@@ -19,7 +19,10 @@ export interface LocalFirstOptions<T> {
   /** What the value looks like, see `RefreshOptions` in `@devi/core`. */
   schema: Schema<T>;
   onChange: (state: LocalFirstState<T>) => void;
-  /** After this long, the `signal` of the fetcher aborts and the request counts as failed. */
+  /**
+   * After this long, the `signal` of the fetcher aborts. The fetcher has to pass it on to its
+   * request, as `etagFetch` does. Then the request ends and counts as failed.
+   */
   timeoutMs?: number;
   /** How long to wait after the first failure, the second one and so on. The last one repeats. */
   retryDelaysMs?: number[];
@@ -62,8 +65,8 @@ export function localFirst<T>(
 
   /** devi reads the stored value before the request, so it can be shown without a second read. */
   const showStoredValueFirst: Fetcher<T> = async (context) => {
-    stopped.signal.throwIfAborted();
     if (state.value === undefined && context.cached !== undefined) change({ value: context.cached });
+    stopped.signal.throwIfAborted();
     // The time starts here, so a slow cache does not use it up.
     const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(timeoutMs)]);
     return fetcher({ ...context, signal });
