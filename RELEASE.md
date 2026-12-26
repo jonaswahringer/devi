@@ -11,8 +11,10 @@ Nothing has been published yet. `bun run check:release` lists what still blocks 
 
 1. Start from an up-to-date `main` without local changes.
 2. Set the new version in all four `packages/*/package.json`, including their dependencies on each other,
-   and in `examples/nextjs/package.json` and `tests/consumers/*/package.json`. Run `bun install`.
-3. In `CHANGELOG.md`, replace "not released" with the date.
+   and in the root `package.json`, `examples/nextjs/package.json` and `tests/consumers/*/package.json`.
+   Run `bun install`.
+3. In `CHANGELOG.md`, give the section of this version a heading with the version and the date, such as
+   `## 0.1.0 (2027-01-31)`.
 4. Run every check:
 
    ```bash
@@ -35,12 +37,14 @@ Nothing has been published yet. `bun run check:release` lists what still blocks 
    ```
 
    If one fails, fix the cause and continue with that package. A published version can't be replaced.
-7. Tag the commit and create the GitHub release with the text from the changelog:
+7. Save the changelog section of this version as `/tmp/release-notes.md`. Then tag the commit and
+   create the GitHub release:
 
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   gh release create v0.1.0 --title v0.1.0 --notes-file <file with the changelog section>
+   tag="v$(node -p 'require("./packages/core/package.json").version')"
+   git tag "$tag"
+   git push origin "$tag"
+   gh release create "$tag" --title "$tag" --notes-file /tmp/release-notes.md
    ```
 
 8. Install the packages from npm in an empty project and open it once.
