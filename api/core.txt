@@ -38,6 +38,8 @@ export interface DeviOptions {
     name?: string;
     ttl?: number;
     maxEntries?: number;
+    maxSize?: number;
+    version?: number;
     serializer?: DeviSerializer;
 }
 

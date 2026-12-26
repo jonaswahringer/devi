@@ -104,16 +104,16 @@ export class WorkerStore implements Store {
     return this.#call("remove", key, removedAt);
   }
 
-  prune(limits: Limits): Promise<void> {
-    return this.#call("prune", limits);
+  prune(limits: Limits, version: number): Promise<void> {
+    return this.#call("prune", limits, version);
   }
 
   clear(removedAt: number): Promise<void> {
     return this.#call("clear", removedAt);
   }
 
-  keys(now: number): Promise<string[]> {
-    return this.#call("keys", now);
+  keys(now: number, version: number): Promise<string[]> {
+    return this.#call("keys", now, version);
   }
 
   async close(): Promise<void> {

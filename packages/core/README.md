@@ -43,6 +43,8 @@ Values can be anything JSON can express, or a `Uint8Array`.
 | `name` | `"default"` | Database name. Different names never share entries, for example one per signed-in user |
 | `ttl` | `Infinity` | Default lifetime in milliseconds (`TtlOptions`) |
 | `maxEntries` | `1000` | Beyond this, the least recently used entries are removed |
+| `maxSize` | `50_000_000` | The same for the size in bytes (50 MB). Approximate: a character of text counts as one byte. A single value that is larger is refused with the code `quota` |
+| `version` | `1` | Version of your data, a whole number. Raise it when stored values change their shape or meaning: devi ignores entries of any other version and removes them on the next start |
 | `serializer` | `JSON` | A `DeviSerializer` with `stringify` and `parse`, such as `superjson` |
 
 ### Retention
@@ -51,6 +53,8 @@ Values can be anything JSON can express, or a `Uint8Array`.
 |-------------|--------|------------|
 | `"persistent"` (default) | on disk | expiry, removal, or the user clearing the app's data |
 | `"session"` | in memory only, never on disk | a reload or restart, too |
+
+`session` entries have the same limits, counted on their own.
 
 Devi does not encrypt. Keep secrets out of persistent entries.
 
@@ -111,7 +115,7 @@ Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
 |------|---------|
 | `closed` | `close()` was called before |
 | `unavailable` | No storage in this environment, for example during server rendering or because a [security policy](https://github.com/jonaswahringer/devi/tree/main/packages/web#content-security-policy) forbids it. devi does not try again until the app starts anew |
-| `quota` | No space left. The old entry is still there |
+| `quota` | No space left on the device, or the value is larger than `maxSize`. The old entry is still there |
 | `timeout` | The storage has not answered for half a second. Until it does, calls fail at once. `delete` and `clear` still take effect then; a `set` that timed out may |
 | `storage` | Anything else. `cause` has the original error |
 

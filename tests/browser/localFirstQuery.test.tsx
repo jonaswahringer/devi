@@ -156,7 +156,7 @@ test("a request goes out even if another tab blocks the storage", async () => {
       request.onsuccess = () => resolve(request.result);
     });
     // A transaction stays open as long as it gets new requests.
-    const entries = database.transaction("entries", "readwrite").objectStore("entries");
+    const entries = database.transaction("details", "readwrite").objectStore("details");
     const block = () => void (entries.get("a").onsuccess = block);
     block();
   });

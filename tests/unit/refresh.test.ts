@@ -122,8 +122,8 @@ describe("refresh", () => {
 
   test("replaces an entry that can't be read any more", async () => {
     const store = new MemoryStore();
-    const limits = { now: 0, maxEntries: 10 };
-    const damaged = { key: "a", data: "{", etag: '"1"', updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 };
+    const limits = { now: 0, maxEntries: 10, maxSize: 1_000_000 };
+    const damaged = { key: "a", data: "{", etag: '"1"', updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0, version: 1, size: 1 };
     await store.write(damaged, limits);
     const cache = createCache({ openStore: async () => store });
     await refresh(cache, "a", async ({ etag }) => etag ?? "no etag", { onCacheError() {} });

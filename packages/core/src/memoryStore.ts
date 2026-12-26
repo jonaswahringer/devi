@@ -38,9 +38,9 @@ export class MemoryStore implements Store {
     this.#sweepAt(record.expiresAt);
   }
 
-  async renew(key: string, { now, expiresAt, etag }: Renewal): Promise<boolean> {
+  async renew(key: string, { now, expiresAt, version, etag }: Renewal): Promise<boolean> {
     const record = this.#records.get(key);
-    if (!record || isExpired(record, now)) return false;
+    if (!record || record.version !== version || isExpired(record, now)) return false;
     if (etag !== undefined && record.etag !== etag) return false;
     Object.assign(record, { expiresAt, updatedAt: now, usedAt: now });
     this.#sweepAt(expiresAt);
@@ -57,7 +57,10 @@ export class MemoryStore implements Store {
     if (removedAt !== undefined) this.#remember(removalId(key), removedAt);
   }
 
-  async prune(limits: Limits): Promise<void> {
+  async prune(limits: Limits, version: number): Promise<void> {
+    for (const record of this.#records.values()) {
+      if (record.version !== version) this.#records.delete(record.key);
+    }
     this.#prune(limits);
   }
 
@@ -67,8 +70,10 @@ export class MemoryStore implements Store {
     this.#remember(removalId(), removedAt);
   }
 
-  async keys(now: number): Promise<string[]> {
-    return [...this.#records.values()].filter((r) => !isExpired(r, now)).map((r) => r.key);
+  async keys(now: number, version: number): Promise<string[]> {
+    return [...this.#records.values()]
+      .filter((record) => record.version === version && !isExpired(record, now))
+      .map((record) => record.key);
   }
 
   async close(): Promise<void> {
@@ -87,12 +92,17 @@ export class MemoryStore implements Store {
     }
   }
 
-  #prune({ now, maxEntries }: Limits): void {
+  #prune({ now, maxEntries, maxSize }: Limits): void {
     this.#removeExpired(now);
-    const excess = this.#records.size - maxEntries;
-    if (excess <= 0) return;
+    let size = 0;
+    for (const record of this.#records.values()) size += record.size;
+    if (this.#records.size <= maxEntries && size <= maxSize) return;
     const oldestFirst = [...this.#records.values()].sort((a, b) => a.usedAt - b.usedAt);
-    for (const record of oldestFirst.slice(0, excess)) this.#records.delete(record.key);
+    for (const record of oldestFirst) {
+      if (this.#records.size <= maxEntries && size <= maxSize) return;
+      this.#records.delete(record.key);
+      size -= record.size;
+    }
   }
 
   #removeExpired(now: number): void {
