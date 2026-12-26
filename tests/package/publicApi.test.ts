@@ -17,7 +17,7 @@ function publicNames(folder: PackageFolder): string[] {
 
 describe("the README covers every public name", () => {
   for (const folder of packageFolders) {
-    test(`@devi/${folder}`, async () => {
+    test(`@devi-cache/${folder}`, async () => {
       const readme = await Bun.file(packagePath(folder, "README.md")).text();
       const missing = publicNames(folder).filter((name) => !new RegExp(`\\b${name}\\b`).test(readme));
       expect(missing).toEqual([]);
@@ -27,6 +27,6 @@ describe("the README covers every public name", () => {
 
 test("files behind the public entry points can't be imported", async () => {
   const load = (specifier: string) => import(specifier);
-  await expect(load("@devi/core/dist/cache.js")).rejects.toThrow();
-  await expect(load("@devi/web/dist/indexedDbStore.js")).rejects.toThrow();
+  await expect(load("@devi-cache/core/dist/cache.js")).rejects.toThrow();
+  await expect(load("@devi-cache/web/dist/indexedDbStore.js")).rejects.toThrow();
 });

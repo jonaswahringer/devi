@@ -1,5 +1,5 @@
 {
-  "name": "@devi/core",
+  "name": "@devi-cache/core",
   "version": "0.1.0",
   "description": "On-device cache for local-first TypeScript apps: caching policy, ETag refresh and types",
   "repository": {

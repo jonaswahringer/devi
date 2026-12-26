@@ -12,14 +12,14 @@ test("all packages have the same version and depend on exactly that one", () => 
   for (const manifest of manifests) {
     expect(manifest.version).toBe(version);
     for (const [name, range] of Object.entries(manifest.dependencies ?? {})) {
-      if (name.startsWith("@devi/")) expect(range).toBe(version);
+      if (name.startsWith("@devi-cache/")) expect(range).toBe(version);
     }
   }
 });
 
 describe("publint", () => {
   for (const [i, folder] of packageFolders.entries()) {
-    test(`@devi/${folder}`, async () => {
+    test(`@devi-cache/${folder}`, async () => {
       const { messages } = await publint({ pkgDir: packagePath(folder), strict: true });
       expect(messages.map((message) => formatMessage(message, manifests[i]))).toEqual([]);
     });

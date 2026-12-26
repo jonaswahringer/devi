@@ -1,8 +1,8 @@
 /** Uses every web package, and checks that the types say what they should. */
-import { type DeviEntry, etagFetch, refresh } from "@devi/core";
-import { DeviProvider, useDevi } from "@devi/react";
-import { useLocalFirstQuery } from "@devi/react-query";
-import { createDevi } from "@devi/web";
+import { type DeviEntry, etagFetch, refresh } from "@devi-cache/core";
+import { DeviProvider, useDevi } from "@devi-cache/react";
+import { useLocalFirstQuery } from "@devi-cache/react-query";
+import { createDevi } from "@devi-cache/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";

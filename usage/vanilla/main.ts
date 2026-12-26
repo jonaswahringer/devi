@@ -1,5 +1,5 @@
 /** Without a framework: write an entry, read it back, and find the one from the last visit. */
-import { createDevi } from "@devi/web";
+import { createDevi } from "@devi-cache/web";
 
 const devi = createDevi({ name: "usage" });
 

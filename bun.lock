@@ -5,10 +5,10 @@
     "": {
       "name": "devi",
       "devDependencies": {
-        "@devi/core": "0.1.0",
-        "@devi/react": "0.1.0",
-        "@devi/react-query": "0.1.0",
-        "@devi/web": "0.1.0",
+        "@devi-cache/core": "0.1.0",
+        "@devi-cache/react": "0.1.0",
+        "@devi-cache/react-query": "0.1.0",
+        "@devi-cache/web": "0.1.0",
         "@tanstack/react-query": "5.108.7",
         "@types/bun": "1.4.5",
         "@types/react": "19.3.4",
@@ -24,25 +24,25 @@
       },
     },
     "packages/core": {
-      "name": "@devi/core",
+      "name": "@devi-cache/core",
       "version": "0.1.0",
     },
     "packages/react": {
-      "name": "@devi/react",
+      "name": "@devi-cache/react",
       "version": "0.1.0",
       "dependencies": {
-        "@devi/core": "0.1.0",
+        "@devi-cache/core": "0.1.0",
       },
       "peerDependencies": {
         "react": ">=18",
       },
     },
     "packages/react-query": {
-      "name": "@devi/react-query",
+      "name": "@devi-cache/react-query",
       "version": "0.1.0",
       "dependencies": {
-        "@devi/core": "0.1.0",
-        "@devi/react": "0.1.0",
+        "@devi-cache/core": "0.1.0",
+        "@devi-cache/react": "0.1.0",
       },
       "peerDependencies": {
         "@tanstack/react-query": "^5.101.0",
@@ -50,21 +50,21 @@
       },
     },
     "packages/web": {
-      "name": "@devi/web",
+      "name": "@devi-cache/web",
       "version": "0.1.0",
       "dependencies": {
-        "@devi/core": "0.1.0",
+        "@devi-cache/core": "0.1.0",
       },
     },
   },
   "packages": {
-    "@devi/core": ["@devi/core@workspace:packages/core"],
+    "@devi-cache/core": ["@devi-cache/core@workspace:packages/core"],
 
-    "@devi/react": ["@devi/react@workspace:packages/react"],
+    "@devi-cache/react": ["@devi-cache/react@workspace:packages/react"],
 
-    "@devi/react-query": ["@devi/react-query@workspace:packages/react-query"],
+    "@devi-cache/react-query": ["@devi-cache/react-query@workspace:packages/react-query"],
 
-    "@devi/web": ["@devi/web@workspace:packages/web"],
+    "@devi-cache/web": ["@devi-cache/web@workspace:packages/web"],
 
     "@oxc-project/types": ["@oxc-project/types@0.163.0", "", {}, "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w=="],
 

@@ -5,7 +5,7 @@
  * the error is reported, and the next try starts after a while or as soon as the device is online.
  * If the server rejects the request itself, such as with 404, there is no next try.
  */
-import { type Devi, DeviHttpError, type Fetcher, refresh, type Schema } from "@devi/core";
+import { type Devi, DeviHttpError, type Fetcher, refresh, type Schema } from "@devi-cache/core";
 
 export interface LocalFirstState<T> {
   /** The stored value first, then the current one. Stays as it is if loading fails. */
@@ -16,7 +16,7 @@ export interface LocalFirstState<T> {
 }
 
 export interface LocalFirstOptions<T> {
-  /** What the value looks like, see `RefreshOptions` in `@devi/core`. */
+  /** What the value looks like, see `RefreshOptions` in `@devi-cache/core`. */
   schema: Schema<T>;
   onChange: (state: LocalFirstState<T>) => void;
   /**

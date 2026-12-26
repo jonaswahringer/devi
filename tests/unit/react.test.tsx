@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
-import { DeviProvider, useDevi } from "@devi/react";
-import { useLocalFirstQuery } from "@devi/react-query";
-import { createDevi } from "@devi/web";
+import { DeviProvider, useDevi } from "@devi-cache/react";
+import { useLocalFirstQuery } from "@devi-cache/react-query";
+import { createDevi } from "@devi-cache/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
 

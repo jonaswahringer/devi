@@ -22,10 +22,10 @@ On a reload, `data` is there before the request is answered. If nothing changed,
 
 | Package | Install when |
 |---------|----------------|
-| [`@devi/core`](./packages/core) | Always. Cache interface, lifetimes, ETag refresh. No dependencies |
-| [`@devi/web`](./packages/web) | Your app runs in a browser |
-| [`@devi/react`](./packages/react) | You use React (`react >=18`) |
-| [`@devi/react-query`](./packages/react-query) | You use TanStack Query |
+| [`@devi-cache/core`](./packages/core) | Always. Cache interface, lifetimes, ETag refresh. No dependencies |
+| [`@devi-cache/web`](./packages/web) | Your app runs in a browser |
+| [`@devi-cache/react`](./packages/react) | You use React (`react >=18`) |
+| [`@devi-cache/react-query`](./packages/react-query) | You use TanStack Query |
 
 Each README has the setup and the complete API of its package.
 

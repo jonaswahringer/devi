@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
-import { type DeviOptions, refresh } from "@devi/core";
-import { createCache, DeviError, type Store, StoreLostError } from "@devi/core/internal";
+import { type DeviOptions, refresh } from "@devi-cache/core";
+import { createCache, DeviError, type Store, StoreLostError } from "@devi-cache/core/internal";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 
 const START = new Date("2026-01-01T00:00:00Z").getTime();

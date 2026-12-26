@@ -1,5 +1,5 @@
 {
-  "name": "@devi/react-query",
+  "name": "@devi-cache/react-query",
   "version": "0.1.0",
   "description": "Local-first queries with devi and TanStack Query",
   "repository": {
@@ -24,8 +24,8 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@devi/core": "0.1.0",
-    "@devi/react": "0.1.0"
+    "@devi-cache/core": "0.1.0",
+    "@devi-cache/react": "0.1.0"
   },
   "peerDependencies": {
     "react": ">=18",

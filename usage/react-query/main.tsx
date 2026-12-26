@@ -1,8 +1,8 @@
 /** With TanStack Query: the cached post is there after a reload while the current one loads. */
-import { etagFetch } from "@devi/core";
-import { DeviProvider } from "@devi/react";
-import { useLocalFirstQuery } from "@devi/react-query";
-import { createDevi } from "@devi/web";
+import { etagFetch } from "@devi-cache/core";
+import { DeviProvider } from "@devi-cache/react";
+import { useLocalFirstQuery } from "@devi-cache/react-query";
+import { createDevi } from "@devi-cache/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
@@ -35,7 +35,7 @@ createRoot(document.getElementById("root")!).render(
     <DeviProvider devi={devi}>
       <main style={{ fontFamily: "system-ui", padding: "1.5rem" }}>
         <p><a href="/">← all examples</a></p>
-        <h1>@devi/react-query</h1>
+        <h1>@devi-cache/react-query</h1>
         <PostDetails id={1} />
       </main>
     </DeviProvider>

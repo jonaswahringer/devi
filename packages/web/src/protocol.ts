@@ -1,4 +1,4 @@
-import type { Store } from "@devi/core/internal";
+import type { Store } from "@devi-cache/core/internal";
 
 /**
  * Messages between the page and the worker.

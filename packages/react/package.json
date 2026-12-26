@@ -1,5 +1,5 @@
 {
-  "name": "@devi/react",
+  "name": "@devi-cache/react",
   "version": "0.1.0",
   "description": "React provider and hook for devi",
   "repository": {
@@ -24,7 +24,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@devi/core": "0.1.0"
+    "@devi-cache/core": "0.1.0"
   },
   "peerDependencies": {
     "react": ">=18"

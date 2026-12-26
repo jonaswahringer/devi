@@ -1,4 +1,4 @@
-# @devi/core
+# @devi-cache/core
 
 The part of [devi](https://github.com/jonaswahringer/devi) that is the same on every platform:
 the cache interface, lifetimes, retention and refreshing with ETags. No dependencies.
@@ -6,13 +6,13 @@ the cache interface, lifetimes, retention and refreshing with ETags. No dependen
 It has no storage of its own. Install it together with a platform package:
 
 ```bash
-npm install @devi/core @devi/web
+npm install @devi-cache/core @devi-cache/web
 ```
 
 ## Read and write
 
 ```ts
-import { createDevi } from "@devi/web";
+import { createDevi } from "@devi-cache/web";
 
 const devi = createDevi();
 
@@ -69,7 +69,7 @@ Devi does not encrypt. Keep secrets out of persistent entries.
 `304 Not Modified` instead of sending the same value again.
 
 ```ts
-import { etagFetch, refresh } from "@devi/core";
+import { etagFetch, refresh } from "@devi-cache/core";
 
 const cached = await devi.get<Feed>("feed");
 if (cached) show(cached.value); // at once
@@ -105,7 +105,7 @@ A `Fetcher` is a function that gets a `FetchContext` (`cached`, `etag`, `signal`
 a `FetchResult`: the plain value, `fresh(value, { etag })` (`Fresh`) or `notModified()` (`NotModified`).
 
 ```ts
-import { fresh, notModified, refresh } from "@devi/core";
+import { fresh, notModified, refresh } from "@devi-cache/core";
 
 await refresh(devi, "user:1", async ({ etag, signal }) => {
   const answer = await api.user(1, { knownVersion: etag, signal });
@@ -133,7 +133,7 @@ to a library such as TanStack Query.
 
 **Your app has to**
 
-| Task | With `@devi/react-query` | Without |
+| Task | With `@devi-cache/react-query` | Without |
 |------|--------------------------|---------|
 | Show the stored value first, and keep it if loading fails | done | your code |
 | Try again after a failure, and when the device is online again | TanStack Query | your code |
@@ -171,4 +171,4 @@ const devi = createDevi({
 - Errors of your own calls, such as `devi.get`, are thrown and not reported here.
 - devi itself sends nothing anywhere.
 
-`@devi/core/internal` is for the other devi packages only and can change in any release.
+`@devi-cache/core/internal` is for the other devi packages only and can change in any release.

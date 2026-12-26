@@ -1,5 +1,5 @@
-import type { Devi, DeviOptions } from "@devi/core";
-import { createCache } from "@devi/core/internal";
+import type { Devi, DeviOptions } from "@devi-cache/core";
+import { createCache } from "@devi-cache/core/internal";
 import { openWebStore } from "./openWebStore.ts";
 
 /**

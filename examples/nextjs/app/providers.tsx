@@ -1,7 +1,7 @@
 "use client";
 
-import { DeviProvider } from "@devi/react";
-import { createDevi } from "@devi/web";
+import { DeviProvider } from "@devi-cache/react";
+import { createDevi } from "@devi-cache/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 

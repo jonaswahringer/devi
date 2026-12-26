@@ -1,4 +1,4 @@
-import type { Store, StoredRecord } from "@devi/core/internal";
+import type { Store, StoredRecord } from "@devi-cache/core/internal";
 import type { WorkerReply, WorkerRequest } from "./protocol.ts";
 
 /** Answers requests with the store that the first `open` request creates. */

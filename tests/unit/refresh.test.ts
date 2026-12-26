@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { type Devi, type DeviError, etagFetch, fresh, notModified, refresh } from "@devi/core";
-import { createCache } from "@devi/core/internal";
+import { type Devi, type DeviError, etagFetch, fresh, notModified, refresh } from "@devi-cache/core";
+import { createCache } from "@devi-cache/core/internal";
 import { z } from "zod";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 

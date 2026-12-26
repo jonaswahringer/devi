@@ -1,7 +1,7 @@
 "use client";
 
-import { type Fetcher, refresh, type Retention, type Schema } from "@devi/core";
-import { useDevi } from "@devi/react";
+import { type Fetcher, refresh, type Retention, type Schema } from "@devi-cache/core";
+import { useDevi } from "@devi-cache/react";
 import {
   hashKey,
   type QueryKey,
@@ -19,7 +19,7 @@ export interface LocalFirstQueryOptions<TQueryFnData, TData = TQueryFnData>
     "queryFn" | "enabled" | "initialData" | "initialDataUpdatedAt" | "persister"
   > {
   /**
-   * Loads the current value. Return the value itself, or use `etagFetch` from `@devi/core`
+   * Loads the current value. Return the value itself, or use `etagFetch` from `@devi-cache/core`
    * to let the server answer 304 if nothing changed.
    */
   queryFn: Fetcher<TQueryFnData>;

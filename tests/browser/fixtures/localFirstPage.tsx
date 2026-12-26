@@ -1,8 +1,8 @@
 /** Page under test. The address decides the options, the text shows the query result. */
-import { etagFetch } from "@devi/core";
-import { DeviProvider } from "@devi/react";
-import { useLocalFirstQuery } from "@devi/react-query";
-import { createDevi } from "@devi/web";
+import { etagFetch } from "@devi-cache/core";
+import { DeviProvider } from "@devi-cache/react";
+import { useLocalFirstQuery } from "@devi-cache/react-query";
+import { createDevi } from "@devi-cache/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";

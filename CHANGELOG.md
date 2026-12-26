@@ -8,7 +8,7 @@ First version that stores anything. Before, reads and writes did nothing.
 
 ### Added
 
-- `@devi/web`: storage in IndexedDB, in a worker, shared between tabs. The worker is part of the package,
+- `@devi-cache/web`: storage in IndexedDB, in a worker, shared between tabs. The worker is part of the package,
   so there is no file to serve. A Content Security Policy has to allow it with `worker-src blob:`.
 - Lifetimes (`ttl`) and entries that never touch the disk (`retention: "session"`).
 - Limits for the number of entries (`maxEntries`, 1000) and their size (`maxSize`, 50 MB). The least
@@ -30,7 +30,7 @@ First version that stores anything. Before, reads and writes did nothing.
 
 ### Changed from the unreleased code
 
-- `createDevi` comes from the platform package, no longer from `@devi/core`.
+- `createDevi` comes from the platform package, no longer from `@devi-cache/core`.
 - `set(key, value, options)` takes the value itself. Serializing and bookkeeping are up to devi.
 - `DeviProvider` takes the instance as `devi`. The global functions `get`, `set`, `del` and so on are
   gone, because they shared one instance between all requests on a server. Use `useDevi`.

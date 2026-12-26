@@ -1,19 +1,19 @@
-# @devi/web
+# @devi-cache/web
 
 [devi](https://github.com/jonaswahringer/devi) for browsers, stored in IndexedDB.
 
 ```bash
-npm install @devi/core @devi/web
+npm install @devi-cache/core @devi-cache/web
 ```
 
 ```ts
-import { createDevi } from "@devi/web";
+import { createDevi } from "@devi-cache/web";
 
 export const devi = createDevi({ name: "default", ttl: 7 * 24 * 60 * 60 * 1000 });
 ```
 
 `createDevi` takes the options described in
-[`@devi/core`](https://github.com/jonaswahringer/devi/tree/main/packages/core#readme),
+[`@devi-cache/core`](https://github.com/jonaswahringer/devi/tree/main/packages/core#readme),
 where you also find how to read, write and refresh.
 
 ## Content Security Policy

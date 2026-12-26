@@ -2,8 +2,8 @@
  * Page under test: the text shows the state of `localFirst`, the address decides its options.
  * `log` has every text and every call of the fetcher, in order.
  */
-import { etagFetch, type FetchContext } from "@devi/core";
-import { createDevi } from "@devi/web";
+import { etagFetch, type FetchContext } from "@devi-cache/core";
+import { createDevi } from "@devi-cache/web";
 import { z } from "zod";
 import { localFirst } from "../../../usage/standalone/localFirst.ts";
 

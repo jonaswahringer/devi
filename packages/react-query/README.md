@@ -1,10 +1,10 @@
-# @devi/react-query
+# @devi-cache/react-query
 
 Shows data from the [devi](https://github.com/jonaswahringer/devi) cache at once and refreshes it
 with [TanStack Query](https://tanstack.com/query).
 
 ```bash
-npm install @devi/core @devi/web @devi/react @devi/react-query @tanstack/react-query
+npm install @devi-cache/core @devi-cache/web @devi-cache/react @devi-cache/react-query @tanstack/react-query
 ```
 
 ## Use
@@ -12,8 +12,8 @@ npm install @devi/core @devi/web @devi/react @devi/react-query @tanstack/react-q
 Put `DeviProvider` next to your `QueryClientProvider`, then use `useLocalFirstQuery` like `useQuery`:
 
 ```tsx
-import { etagFetch } from "@devi/core";
-import { useLocalFirstQuery } from "@devi/react-query";
+import { etagFetch } from "@devi-cache/core";
+import { useLocalFirstQuery } from "@devi-cache/react-query";
 import { z } from "zod";
 
 const Post = z.object({ id: z.number(), title: z.string() });
@@ -40,7 +40,7 @@ If the request fails, the cached value stays on screen and `error` is set.
 
 `queryFn` can be any function that loads the value. With `etagFetch` the server doesn't have to send
 the same value twice; for other clients see "Your own fetcher" in
-[`@devi/core`](https://github.com/jonaswahringer/devi/tree/main/packages/core#readme).
+[`@devi-cache/core`](https://github.com/jonaswahringer/devi/tree/main/packages/core#readme).
 
 ## The schema
 

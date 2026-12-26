@@ -1,5 +1,5 @@
-import type { Limits, Renewal, Store, StoredRecord } from "@devi/core/internal";
-import { GroupedWrites, isExpired, isOutdated, REMOVAL_LIFETIME_MS, removalId } from "@devi/core/internal";
+import type { Limits, Renewal, Store, StoredRecord } from "@devi-cache/core/internal";
+import { GroupedWrites, isExpired, isOutdated, REMOVAL_LIFETIME_MS, removalId } from "@devi-cache/core/internal";
 import { EntryTable } from "./entryTable.ts";
 import { done, forEach } from "./idbRequest.ts";
 

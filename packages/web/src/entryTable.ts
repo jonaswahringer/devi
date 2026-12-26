@@ -1,4 +1,4 @@
-import type { Limits, StoredRecord } from "@devi/core/internal";
+import type { Limits, StoredRecord } from "@devi-cache/core/internal";
 import { done, forEach } from "./idbRequest.ts";
 
 const DETAILS = "details";

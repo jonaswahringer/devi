@@ -5,7 +5,7 @@ import { launchChromium } from "../support/chromium.ts";
 import { storeContract } from "../support/storeContract.ts";
 import { serveTestSite, type TestSiteOptions } from "../support/testSite.ts";
 
-type WebPackage = typeof import("@devi/web");
+type WebPackage = typeof import("@devi-cache/web");
 type Devi = ReturnType<WebPackage["createDevi"]>;
 declare global {
   var devi: Devi;
@@ -43,7 +43,7 @@ async function openTab(url: string, options = {}): Promise<Page> {
 
 async function startDevi(page: Page, options = {}): Promise<void> {
   await page.evaluate(async (options) => {
-    const { createDevi } = (await import("@devi/web")) as WebPackage;
+    const { createDevi } = (await import("@devi-cache/web")) as WebPackage;
     globalThis.devi = createDevi(options);
   }, options);
 }
@@ -118,7 +118,7 @@ describe("reloads and tabs", () => {
     const url = startSite();
     const [first, second] = [await openTab(url), await openTab(url)];
     await first.evaluate(async () => {
-      const { refresh } = await import("@devi/core");
+      const { refresh } = await import("@devi-cache/core");
       const answer = Promise.withResolvers<string>();
       const refreshing = refresh(devi, "profile", () => answer.promise);
       Object.assign(globalThis, { finish: () => (answer.resolve("previous user"), refreshing) });
@@ -220,7 +220,7 @@ describe("worker", () => {
         for (let i = 0; i < 2; i++) {
           errors.push(await devi.get("a").catch(({ code, message }) => ({ code, message })));
         }
-        const { refresh } = await import("@devi/core");
+        const { refresh } = await import("@devi-cache/core");
         const value = await refresh(devi, "a", async () => "from the network", { onCacheError() {} });
         return { errors, value, starts: starts.length };
       });
@@ -347,7 +347,7 @@ describe("recovery", () => {
       const writes = Array.from({ length: 50 }, (_, i) => devi.set(`${i}`, i));
       await devi.close();
       await Promise.all(writes);
-      const { createDevi } = (await import("@devi/web")) as WebPackage;
+      const { createDevi } = (await import("@devi-cache/web")) as WebPackage;
       return createDevi().size();
     });
     expect(keys).toBe(50);

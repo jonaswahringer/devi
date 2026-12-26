@@ -1,15 +1,15 @@
-# @devi/react
+# @devi-cache/react
 
 Hands a [devi](https://github.com/jonaswahringer/devi) instance to your React components.
 Works with React 18 and later.
 
 ```bash
-npm install @devi/core @devi/web @devi/react
+npm install @devi-cache/core @devi-cache/web @devi-cache/react
 ```
 
 ```tsx
-import { DeviProvider, useDevi } from "@devi/react";
-import { createDevi } from "@devi/web";
+import { DeviProvider, useDevi } from "@devi-cache/react";
+import { createDevi } from "@devi-cache/web";
 
 const devi = createDevi(); // once, outside of any component
 
@@ -31,4 +31,4 @@ function SignOut() {
 - `useDevi` returns the instance and throws outside of a provider.
 
 To show data from the cache, use
-[`@devi/react-query`](https://github.com/jonaswahringer/devi/tree/main/packages/react-query#readme).
+[`@devi-cache/react-query`](https://github.com/jonaswahringer/devi/tree/main/packages/react-query#readme).

@@ -21,7 +21,7 @@ export interface Server {
 
 /**
  * Copy `template` to a temporary folder and install it with npm.
- * Every `@devi/*` dependency comes from a tarball made by `npm pack`. Build the packages first.
+ * Every `@devi-cache/*` dependency comes from a tarball made by `npm pack`. Build the packages first.
  */
 export async function createConsumer(template: string): Promise<Consumer> {
   const root = await mkdtemp(path.join(tmpdir(), "devi-consumer-"));

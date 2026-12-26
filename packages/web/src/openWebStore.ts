@@ -1,4 +1,4 @@
-import { DeviError, type Store } from "@devi/core/internal";
+import { DeviError, type Store } from "@devi-cache/core/internal";
 import { workerCode } from "./workerCode.ts";
 import { blockedWorkerError, WorkerStore } from "./workerStore.ts";
 

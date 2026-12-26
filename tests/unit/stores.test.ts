@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GroupedWrites } from "@devi/core/internal";
+import { GroupedWrites } from "@devi-cache/core/internal";
 import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
 import { storeContract } from "../support/storeContract.ts";
 

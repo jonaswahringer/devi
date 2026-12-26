@@ -1,5 +1,5 @@
-import type { Devi, Schema } from "@devi/core";
-import { getMatching, toDeviError } from "@devi/core/internal";
+import type { Devi, Schema } from "@devi-cache/core";
+import { getMatching, toDeviError } from "@devi-cache/core/internal";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 /**

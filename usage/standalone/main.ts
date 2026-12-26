@@ -1,6 +1,6 @@
 /** Without a query library: the stored post first, then the current one, also after an outage. */
-import { etagFetch } from "@devi/core";
-import { createDevi } from "@devi/web";
+import { etagFetch } from "@devi-cache/core";
+import { createDevi } from "@devi-cache/web";
 import { z } from "zod";
 import { localFirst } from "./localFirst.ts";
 

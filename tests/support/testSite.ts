@@ -3,9 +3,9 @@ import { repoRoot } from "../../scripts/packages.ts";
 
 const importMap = {
   imports: {
-    "@devi/core": "/packages/core/dist/index.js",
-    "@devi/core/internal": "/packages/core/dist/internal.js",
-    "@devi/web": "/packages/web/dist/index.js",
+    "@devi-cache/core": "/packages/core/dist/index.js",
+    "@devi-cache/core/internal": "/packages/core/dist/internal.js",
+    "@devi-cache/web": "/packages/web/dist/index.js",
   },
 };
 

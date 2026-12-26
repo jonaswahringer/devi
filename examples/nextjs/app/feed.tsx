@@ -1,7 +1,7 @@
 "use client";
 
-import { etagFetch } from "@devi/core";
-import { useLocalFirstQuery } from "@devi/react-query";
+import { etagFetch } from "@devi-cache/core";
+import { useLocalFirstQuery } from "@devi-cache/react-query";
 import { Posts } from "../lib/feed";
 import { useLoadTimes } from "./useLoadTimes";
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { Devi } from "@devi/core";
+import type { Devi } from "@devi-cache/core";
 import { createContext, type ReactNode, useContext } from "react";
 
 const DeviContext = createContext<Devi | undefined>(undefined);
@@ -16,7 +16,7 @@ export interface DeviProviderProps {
  *
  * @example
  * ```tsx
- * import { createDevi } from "@devi/web";
+ * import { createDevi } from "@devi-cache/web";
  *
  * const devi = createDevi();
  *

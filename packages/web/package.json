@@ -1,5 +1,5 @@
 {
-  "name": "@devi/web",
+  "name": "@devi-cache/web",
   "version": "0.1.0",
   "description": "devi for browsers, stored in IndexedDB",
   "repository": {
@@ -23,6 +23,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@devi/core": "0.1.0"
+    "@devi-cache/core": "0.1.0"
   }
 }

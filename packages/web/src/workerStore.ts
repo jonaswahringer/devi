@@ -6,7 +6,7 @@ import {
   type StoredRecord,
   StoreLostError,
   Watchdog,
-} from "@devi/core/internal";
+} from "@devi-cache/core/internal";
 import type { StoreMethod, WorkerReply, WorkerRequest } from "./protocol.ts";
 
 /** A waiting worker that says nothing for this long is asked for a sign of life, and given up after as long again. */

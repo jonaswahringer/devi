@@ -31,7 +31,7 @@ export default defineConfig({
     fs: { allow: [repoRoot] },
   },
   optimizeDeps: {
-    exclude: ["@devi/core", "@devi/web", "@devi/react", "@devi/react-query"],
+    exclude: ["@devi-cache/core", "@devi-cache/web", "@devi-cache/react", "@devi-cache/react-query"],
   },
   build: {
     rollupOptions: {

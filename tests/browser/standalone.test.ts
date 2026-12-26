@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { launchChromium } from "../support/chromium.ts";
 import { serveItemSite } from "../support/itemSite.ts";
-import type { Devi } from "@devi/core";
+import type { Devi } from "@devi-cache/core";
 import type { LocalFirst } from "../../usage/standalone/localFirst.ts";
 
 declare global {
