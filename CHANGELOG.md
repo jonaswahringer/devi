@@ -8,7 +8,8 @@ First version that stores anything. Before, reads and writes did nothing.
 
 ### Added
 
-- `@devi/web`: storage in IndexedDB, in a worker where possible, shared between tabs.
+- `@devi/web`: storage in IndexedDB, in a worker, shared between tabs. The worker is part of the package,
+  so there is no file to serve. A Content Security Policy has to allow it with `worker-src blob:`.
 - `@devi/mobile`: storage in SQLite for Expo apps, without web code.
 - Lifetimes (`ttl`), a size limit (`maxEntries`) and entries that never touch the disk (`retention: "session"`).
 - `refresh` and `etagFetch`: ask the server with the ETag of the cached value and handle 304 and 200.

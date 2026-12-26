@@ -110,7 +110,7 @@ Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
 | Code | Meaning |
 |------|---------|
 | `closed` | `close()` was called before |
-| `unavailable` | No storage in this environment, for example during server rendering |
+| `unavailable` | No storage in this environment, for example during server rendering or because a [security policy](https://github.com/jonaswahringer/devi/tree/main/packages/web#content-security-policy) forbids it. devi does not try again until the app starts anew |
 | `quota` | No space left. The old entry is still there |
 | `timeout` | The storage has not answered for half a second. Until it does, calls fail at once. `delete` and `clear` still take effect then; a `set` that timed out may |
 | `storage` | Anything else. `cause` has the original error |

@@ -19,7 +19,6 @@ beforeAll(async () => {
     define: { "process.env.NODE_ENV": '"development"' },
   });
   const script = await bundle.outputs[0]!.text();
-  const worker = path.join(import.meta.dirname, "../../packages/web/dist/worker.js");
   site = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -29,7 +28,6 @@ beforeAll(async () => {
           headers: { "Content-Type": "text/html" },
         }),
       "/page.js": () => new Response(script, { headers: { "Content-Type": "text/javascript" } }),
-      "/worker.js": () => new Response(Bun.file(worker)),
       "/api": async (request) => {
         await api.gate;
         const isCurrent = request.headers.get("If-None-Match") === api.etag;
