@@ -75,6 +75,8 @@ Recommended split:
 | Orchestration | `@tanstack/react-query` | Fetch, dedup, `staleTime`, mutations, hydration |
 | T0 storage | **devi** | Durable local copy; seeds the query, writes through on success |
 
+**Without TanStack Query**, devi works too. Then your app decides when to load and try again: see [Without a query library](./packages/core/README.md#without-a-query-library).
+
 Query owns the request lifecycle. devi owns what survives a tab close or app restart. `useLocalFirstQuery` connects the two: the cached value enters the query as real data with its true age, so `staleTime` also holds after a reload and a failed request leaves the value on screen.
 
 ---
