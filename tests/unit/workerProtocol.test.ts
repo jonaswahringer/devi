@@ -15,7 +15,7 @@ class FakeWorker extends EventTarget {
 
   constructor(openStore: (name: string) => Promise<Store>) {
     super();
-    this.#serve = createWorkerServer(openStore, (reply) => this.reply(reply));
+    this.#serve = createWorkerServer(openStore, (reply, transfer) => this.reply(reply, transfer));
   }
 
   postMessage(message: WorkerRequest): void {
@@ -24,8 +24,8 @@ class FakeWorker extends EventTarget {
     queueMicrotask(() => void this.#serve(copy));
   }
 
-  reply(reply: WorkerReply): void {
-    const data = structuredClone(reply);
+  reply(reply: WorkerReply, transfer: Transferable[] = []): void {
+    const data = structuredClone(reply, { transfer });
     queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data })));
   }
 
@@ -79,6 +79,16 @@ describe("worker protocol", () => {
     );
     await expect(write).rejects.toMatchObject({ name: "QuotaExceededError", message: "No space" });
     expect(await store.keys(0)).toEqual([]);
+  });
+
+  test("hands over bytes without a copy", async () => {
+    const memory = new MemoryStore();
+    const record = { key: "a", etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 };
+    const inWorker = { ...record, data: new Uint8Array([1, 2, 3]) };
+    memory.read = async () => inWorker;
+    const store = await open(new FakeWorker(async () => memory));
+    expect((await store.read("a"))?.data).toEqual(new Uint8Array([1, 2, 3]));
+    expect(inWorker.data.byteLength).toBe(0);
   });
 
   test("a second answer to the same call is ignored", async () => {
