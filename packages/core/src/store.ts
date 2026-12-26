@@ -1,3 +1,5 @@
+import { latestPlausible } from "./timestamp.ts";
+
 /** What a platform has to persist for one entry. Policy such as lifetimes is decided in `cache.ts`. */
 export interface StoredRecord {
   key: string;
@@ -7,6 +9,8 @@ export interface StoredRecord {
   updatedAt: number;
   expiresAt: number | null;
   usedAt: number;
+  /** When the request that led to this value started, or when it was written without one. */
+  startedAt: number;
 }
 
 export interface Limits {
@@ -29,14 +33,21 @@ export interface Renewal {
 export interface Store {
   /** Returns expired records too. */
   read(key: string): Promise<StoredRecord | undefined>;
-  /** Write a record, then prune. */
-  write(record: StoredRecord, limits: Limits): Promise<void>;
+  /**
+   * Write a record, then prune.
+   *
+   * With `onlyIfCurrent`, nothing is written if the record is {@link isOutdated}: the entry was
+   * removed, or written by a later request, after `record.startedAt`.
+   */
+  write(record: StoredRecord, limits: Limits, onlyIfCurrent?: boolean): Promise<void>;
   renew(key: string, renewal: Renewal): Promise<boolean>;
   markUsed(key: string, now: number): Promise<void>;
-  remove(key: string): Promise<void>;
-  /** Remove expired records, then the least recently used ones beyond the limit. */
+  /** With `removedAt`, the store remembers the removal, for `onlyIfCurrent` writes. */
+  remove(key: string, removedAt?: number): Promise<void>;
+  /** Called after opening. Remove expired records, then the least recently used ones beyond the limit. */
   prune(limits: Limits): Promise<void>;
-  clear(): Promise<void>;
+  /** Remove all records and remember when. */
+  clear(removedAt: number): Promise<void>;
   /** Keys of all records that have not expired. */
   keys(now: number): Promise<string[]>;
   close(): Promise<void>;
@@ -44,4 +55,28 @@ export interface Store {
 
 export function isExpired(record: Pick<StoredRecord, "expiresAt">, now: number): boolean {
   return record.expiresAt !== null && record.expiresAt <= now;
+}
+
+/** Removals are remembered for longer than any request takes. */
+export const REMOVAL_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
+/** Name under which a store remembers the removal of one key, or of everything. */
+export function removalId(key?: string): string {
+  return key === undefined ? "all" : `key:${key}`;
+}
+
+/**
+ * Whether the entry was written by a later request, or removed, after `startedAt`.
+ *
+ * Within a tab, `timestamp` never returns the same time twice. Two tabs can get the same one;
+ * then the removal counts as the later one, so removed data does not come back.
+ */
+export function isOutdated(
+  startedAt: number,
+  { writtenAt, removedAt }: { writtenAt?: number; removedAt: (number | undefined)[] },
+  now: number,
+): boolean {
+  const latest = latestPlausible(now);
+  if (writtenAt !== undefined && writtenAt > startedAt && writtenAt <= latest) return true;
+  return removedAt.some((at) => at !== undefined && at >= startedAt && at <= latest);
 }

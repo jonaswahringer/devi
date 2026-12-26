@@ -4,11 +4,14 @@
  */
 import type { Store, StoredRecord } from "../../packages/core/src/store.ts";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const T0 = 1_000_000;
 const noLimit = { now: T0, maxEntries: 1000 };
 
 function record(key: string, fields: Partial<StoredRecord> = {}): StoredRecord {
-  return { key, data: `"${key}"`, etag: null, updatedAt: T0, expiresAt: null, usedAt: T0, ...fields };
+  const defaults = { etag: null, updatedAt: T0, expiresAt: null, usedAt: T0, startedAt: T0 };
+  return { key, data: `"${key}"`, ...defaults, ...fields };
 }
 
 function equal(actual: unknown, expected: unknown, what: string): void {
@@ -25,10 +28,10 @@ async function sortedKeys(store: Store, now = T0): Promise<string[]> {
 
 export const storeContract: Record<string, (store: Store) => Promise<void>> = {
   async "reads back every field"(store) {
-    const full = record("a", { etag: 'W/"1"', expiresAt: T0 + 5, usedAt: T0 + 1 });
+    const full = record("a", { etag: 'W/"1"', expiresAt: T0 + 5, usedAt: T0 + 1, startedAt: T0 - 0.5 });
     await store.write(full, noLimit);
-    const { key, data, etag, updatedAt, expiresAt, usedAt } = (await store.read("a"))!;
-    equal({ key, data, etag, updatedAt, expiresAt, usedAt }, full, "record");
+    const { key, data, etag, updatedAt, expiresAt, usedAt, startedAt } = (await store.read("a"))!;
+    equal({ key, data, etag, updatedAt, expiresAt, usedAt, startedAt }, full, "record");
     equal(await store.read("missing"), undefined, "missing record");
   },
 
@@ -98,8 +101,50 @@ export const storeContract: Record<string, (store: Store) => Promise<void>> = {
     await store.remove("a");
     await store.remove("missing");
     equal(await sortedKeys(store), ["b", "c"], "after remove");
-    await store.clear();
+    await store.clear(T0);
     equal(await store.keys(T0), [], "after clear");
+  },
+
+  async "an outdated answer does not replace a later one"(store) {
+    const answer = (data: string, startedAt: number) =>
+      store.write(record("a", { data, startedAt }), noLimit, true);
+    await answer("second request", T0 - 10);
+    await answer("first request", T0 - 20);
+    equal((await store.read("a"))!.data, "second request", "after the late answer");
+    await answer("third request", T0 - 5);
+    equal((await store.read("a"))!.data, "third request", "after a newer answer");
+    await store.write(record("a", { data: "set by hand", startedAt: T0 - 20 }), noLimit);
+    equal((await store.read("a"))!.data, "set by hand", "without the condition");
+  },
+
+  async "an outdated answer does not bring back what was removed"(store) {
+    const answer = (key: string, startedAt: number) =>
+      store.write(record(key, { startedAt }), noLimit, true);
+    await store.remove("a", T0 - 10);
+    await answer("a", T0 - 20);
+    await answer("b", T0 - 20);
+    equal(await sortedKeys(store), ["b"], "after removing a");
+    await store.clear(T0 - 10);
+    await answer("a", T0 - 20);
+    await answer("never seen", T0 - 10.001);
+    await answer("same time in another tab", T0 - 10);
+    equal(await store.keys(T0), [], "after clear");
+    await answer("a", T0 - 9.999);
+    equal(await store.keys(T0), ["a"], "request after clear");
+  },
+
+  async "removing without a time does not count as a removal"(store) {
+    await store.remove("a");
+    await store.write(record("a", { startedAt: 0 }), noLimit, true);
+    equal(await store.keys(T0), ["a"], "keys");
+  },
+
+  async "forgets removals after a day, and ignores times from before the clock was set back"(store) {
+    await store.remove("a", T0);
+    await store.remove("b", T0 + DAY_MS);
+    await store.write(record("a", { startedAt: T0 - 1 }), noLimit, true);
+    await store.write(record("b", { startedAt: T0 - 1 }), noLimit, true);
+    equal(await sortedKeys(store), ["a", "b"], "keys");
   },
 
   async "applies overlapping calls in the order they were made"(store) {

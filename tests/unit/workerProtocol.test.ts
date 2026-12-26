@@ -9,6 +9,8 @@ import { storeContract } from "../support/storeContract.ts";
 /** Both ends of the protocol, connected like a real worker: asynchronously and with copies. */
 class FakeWorker extends EventTarget {
   terminated = false;
+  /** Neither works nor says so, like a worker the browser ended. */
+  isDead = false;
   readonly #serve: (request: WorkerRequest) => Promise<void>;
 
   constructor(openStore: (name: string) => Promise<Store>) {
@@ -17,6 +19,7 @@ class FakeWorker extends EventTarget {
   }
 
   postMessage(message: WorkerRequest): void {
+    if (this.isDead) return;
     const copy = structuredClone(message);
     queueMicrotask(() => void this.#serve(copy));
   }
@@ -35,8 +38,8 @@ class FakeWorker extends EventTarget {
   }
 }
 
-function open(worker: FakeWorker, timeoutMs = 1000) {
-  return WorkerStore.open(worker as unknown as Worker, "test", timeoutMs);
+function open(worker: FakeWorker, timeoutMs = 1000, silenceLimitMs?: number) {
+  return WorkerStore.open(worker as unknown as Worker, "test", timeoutMs, silenceLimitMs);
 }
 
 describe("a store behind the worker protocol", () => {
@@ -50,7 +53,7 @@ describe("worker protocol", () => {
     class SlowStore extends MemoryStore {
       override async read(key: string) {
         await Bun.sleep(key === "slow" ? 20 : 1);
-        return { key, data: key, etag: null, updatedAt: 0, expiresAt: null, usedAt: 0 };
+        return { key, data: key, etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 };
       }
     }
     const store = await open(new FakeWorker(async () => new SlowStore()));
@@ -71,7 +74,7 @@ describe("worker protocol", () => {
     }
     const store = await open(new FakeWorker(async () => new FullStore()));
     const write = store.write(
-      { key: "a", data: "1", etag: null, updatedAt: 0, expiresAt: null, usedAt: 0 },
+      { key: "a", data: "1", etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 },
       { now: 0, maxEntries: 1 },
     );
     await expect(write).rejects.toMatchObject({ name: "QuotaExceededError", message: "No space" });
@@ -89,9 +92,9 @@ describe("worker protocol", () => {
   test("answers calls before open and unknown methods with an error", async () => {
     const replies: WorkerReply[] = [];
     const serve = createWorkerServer(async () => new MemoryStore(), (reply) => replies.push(reply));
-    await serve({ id: 1, method: "clear", args: [] });
+    await serve({ id: 1, method: "keys", args: [0] });
     await serve({ id: 2, method: "open", args: ["test"] });
-    await serve({ id: 3, method: "nope" as "clear", args: [] });
+    await serve({ id: 3, method: "nope" as "keys", args: [0] });
     expect(replies.map((reply) => [reply.id, reply.ok])).toEqual([[1, false], [2, true], [3, false]]);
   });
 
@@ -108,6 +111,38 @@ describe("worker protocol", () => {
     const worker = new FakeWorker(() => new Promise(() => {}));
     await expect(open(worker, 10)).rejects.toMatchObject({ name: "WorkerFailure" });
     expect(worker.terminated).toBe(true);
+  });
+
+  test("gives up on a worker that ended without a word, and stops it", async () => {
+    const worker = new FakeWorker(async () => new MemoryStore());
+    const store = await open(worker, 1000, 20);
+    worker.isDead = true;
+    await expect(store.keys(0)).rejects.toMatchObject({ name: "WorkerFailure" });
+    expect(worker.terminated).toBe(true);
+  });
+
+  test("waits for a worker that is alive, but whose database is busy", async () => {
+    class BusyStore extends MemoryStore {
+      override async keys() {
+        await Bun.sleep(400);
+        return ["done"];
+      }
+    }
+    const store = await open(new FakeWorker(async () => new BusyStore()), 1000, 100);
+    expect(await store.keys(0)).toEqual(["done"]);
+  });
+
+  test("close lets running calls finish first", async () => {
+    const memory = new MemoryStore();
+    const events: string[] = [];
+    memory.keys = async () => (await Bun.sleep(20), events.push("keys"), []);
+    memory.close = async () => void events.push("close");
+    const worker = new FakeWorker(async () => memory);
+    const store = await open(worker);
+    const keys = store.keys(0);
+    await store.close();
+    expect(await keys).toEqual([]);
+    expect(events).toEqual(["keys", "close"]);
   });
 
   test("close stops the worker", async () => {

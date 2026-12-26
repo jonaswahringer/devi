@@ -26,6 +26,11 @@ export interface SetOptions extends TtlOptions {
   /** Default: `persistent`. */
   retention?: Retention;
   etag?: string;
+  /**
+   * When the request for this value started (`Date.now()`), if you load it without `refresh`.
+   * The value is not stored if the entry was removed, or set by a later request, since then.
+   */
+  startedAt?: number;
 }
 
 export interface RenewOptions extends TtlOptions {

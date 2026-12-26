@@ -127,6 +127,38 @@ describe("reloads and tabs", () => {
     expect(await b.evaluate(() => devi.keys())).toEqual([]);
   });
 
+  test("clearing in one tab also stops answers that another tab is waiting for", async () => {
+    const url = startSite();
+    const [first, second] = [await openTab(url), await openTab(url)];
+    await first.evaluate(async () => {
+      const { refresh } = await import("@devi/core");
+      const answer = Promise.withResolvers<string>();
+      const refreshing = refresh(devi, "profile", () => answer.promise);
+      Object.assign(globalThis, { finish: () => (answer.resolve("previous user"), refreshing) });
+    });
+    await second.evaluate(() => devi.clear());
+    const keys = await first.evaluate(async () => {
+      await (globalThis as unknown as { finish(): Promise<void> }).finish();
+      return devi.keys();
+    });
+    expect(keys).toEqual([]);
+  });
+
+  test("a database with the layout of an older version starts over", async () => {
+    const page = await context.newPage();
+    await page.goto(startSite());
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const request = indexedDB.open("devi/default", 1);
+          request.onupgradeneeded = () => request.result.createObjectStore("entries");
+          request.onsuccess = () => (request.result.close(), resolve());
+        }),
+    );
+    await startDevi(page);
+    expect(await page.evaluate(async () => (await devi.set("a", 1), devi.keys()))).toEqual(["a"]);
+  });
+
   test("deleting the database is not blocked, and the cache starts over", async () => {
     const page = await openTab(startSite());
     const keys = await page.evaluate(async () => {
@@ -194,6 +226,63 @@ describe("worker", () => {
     const closed = page.workers()[0]!.waitForEvent("close");
     await page.evaluate(() => devi.close());
     await closed;
+  });
+});
+
+describe("recovery", () => {
+  test("reconnects after the browser dropped the connection without an event", async () => {
+    const page = await openTab(startSite({ serveWorker: false }));
+    const values = await page.evaluate(async () => {
+      const connections: IDBDatabase[] = [];
+      const transaction = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (...args) {
+        connections.push(this);
+        return transaction.apply(this, args);
+      };
+      await devi.set("a", 1);
+      connections.at(-1)!.close();
+      const entries = await Promise.all([devi.get("a"), devi.get("a"), devi.set("b", 2)]);
+      return [entries[0]?.value, entries[1]?.value, new Set(connections).size];
+    });
+    expect(values).toEqual([1, 1, 2]);
+  });
+
+  test("starts another worker after one ended without an event", async () => {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      const workers: Worker[] = [];
+      class RecordedWorker extends Worker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          workers.push(this);
+        }
+      }
+      Object.assign(globalThis, { workers, Worker: RecordedWorker });
+    });
+    await page.goto(startSite());
+    await startDevi(page);
+    const result = await page.evaluate(async () => {
+      const { workers } = globalThis as unknown as { workers: Worker[] };
+      await devi.set("a", 1);
+      workers[0]!.terminate();
+      const code = await devi.get("a").catch((error) => error.code);
+      while (workers.length < 2) await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return { code, value: (await devi.get("a"))?.value };
+    });
+    expect(result).toEqual({ code: "timeout", value: 1 });
+  }, 10_000);
+
+  test("close keeps writes that are still running", async () => {
+    const page = await openTab(startSite());
+    const keys = await page.evaluate(async () => {
+      const writes = Array.from({ length: 50 }, (_, i) => devi.set(`${i}`, i));
+      await devi.close();
+      await Promise.all(writes);
+      const { createDevi } = (await import("@devi/web")) as WebPackage;
+      return createDevi().size();
+    });
+    expect(keys).toBe(50);
   });
 });
 

@@ -2,9 +2,10 @@
  * - `closed`: the instance was closed.
  * - `unavailable`: this environment has no storage, for example during server rendering.
  * - `quota`: the device or browser has no space left for this app.
+ * - `timeout`: the storage did not answer in time. A write may still take effect later.
  * - `storage`: anything else that went wrong while reading or writing.
  */
-export type DeviErrorCode = "closed" | "unavailable" | "quota" | "storage";
+export type DeviErrorCode = "closed" | "unavailable" | "quota" | "timeout" | "storage";
 
 export class DeviError extends Error {
   override readonly name = "DeviError";
@@ -16,6 +17,11 @@ export class DeviError extends Error {
   ) {
     super(message, options);
   }
+}
+
+/** Thrown by a store that can't be used any more, and has released everything. A new one may work. */
+export class StoreLostError extends Error {
+  override readonly name: string = "StoreLostError";
 }
 
 /** Give errors of the underlying storage one shape. */

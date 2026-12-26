@@ -51,6 +51,52 @@ describe("refresh", () => {
     expect(await devi.get("a")).toBeUndefined();
   });
 
+  test("an answer that arrives after a removal is returned, but not stored", async () => {
+    const removals = {
+      clear: () => devi.clear(),
+      delete: () => devi.delete("a"),
+    };
+    for (const [name, remove] of Object.entries(removals)) {
+      for (const retention of ["persistent", "session"] as const) {
+        const answer = Promise.withResolvers<string>();
+        const refreshing = refresh(devi, "a", () => answer.promise, { retention });
+        await remove();
+        answer.resolve("previous user");
+        expect(await refreshing).toBe("previous user");
+        expect({ name, keys: await devi.keys() }).toEqual({ name, keys: [] });
+        // A request that starts afterwards is stored again, even within the same millisecond.
+        await refresh(devi, "a", async () => "next user", { retention });
+        expect((await devi.get("a"))?.value).toBe("next user");
+      }
+    }
+  });
+
+  test("the answer to the latest request wins, whatever arrives last", async () => {
+    const [first, second] = [Promise.withResolvers<number>(), Promise.withResolvers<number>()];
+    const refreshing = [first, second].map(({ promise }) => refresh(devi, "a", () => promise));
+    second.resolve(2);
+    await refreshing[1];
+    first.resolve(1);
+    expect(await refreshing[0]).toBe(1);
+    expect((await devi.get("a"))?.value).toBe(2);
+  });
+
+  test("a value set while a request is running stays", async () => {
+    await refresh(devi, "a", async () => {
+      await devi.set("a", "changed by the user");
+      return "from the server";
+    });
+    expect((await devi.get("a"))?.value).toBe("changed by the user");
+  });
+
+  test("does not wait for a cache that never answers", async () => {
+    const stuck = createCache({ openStore: () => new Promise(() => {}), timeLimitMs: 40 });
+    const errors: DeviError[] = [];
+    const onCacheError = (error: DeviError) => void errors.push(error);
+    expect(await refresh(stuck, "a", async () => 1, { onCacheError })).toBe(1);
+    expect(errors.map((error) => error.code)).toEqual(["timeout", "timeout"]);
+  });
+
   test("a late 304 does not extend an entry that changed meanwhile", async () => {
     await devi.set("a", 1, { etag: '"1"', ttl: 1000 });
     await refresh(devi, "a", async () => {
@@ -77,7 +123,7 @@ describe("refresh", () => {
   test("replaces an entry that can't be read any more", async () => {
     const store = new MemoryStore();
     const limits = { now: 0, maxEntries: 10 };
-    const damaged = { key: "a", data: "{", etag: '"1"', updatedAt: 0, expiresAt: null, usedAt: 0 };
+    const damaged = { key: "a", data: "{", etag: '"1"', updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 };
     await store.write(damaged, limits);
     const cache = createCache({ openStore: async () => store });
     await refresh(cache, "a", async ({ etag }) => etag ?? "no etag", { onCacheError() {} });
