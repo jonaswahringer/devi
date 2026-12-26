@@ -159,6 +159,22 @@ export const storeContract: Record<string, (store: Store) => Promise<void>> = {
     equal(await afterRemove, undefined, "read after remove");
   },
 
+  async "overlapping writes count as outdated or not one by one"(store) {
+    const answer = (key: string, data: string, startedAt: number) =>
+      store.write(record(key, { data, startedAt }), noLimit, true);
+    await Promise.all([
+      answer("busy", "stored on its own", T0 - 50),
+      answer("a", "second request", T0 - 10),
+      answer("a", "first request", T0 - 20),
+      answer("b", "kept", T0 - 20),
+      store.remove("b", T0 - 15),
+      answer("b", "too late", T0 - 20),
+      answer("c", "third", T0 - 5),
+    ]);
+    equal((await store.read("a"))!.data, "second request", "a");
+    equal(await sortedKeys(store), ["a", "busy", "c"], "keys");
+  },
+
   async "stays within the limit under many overlapping writes"(store) {
     const limits = { now: T0, maxEntries: 20 };
     await Promise.all(
