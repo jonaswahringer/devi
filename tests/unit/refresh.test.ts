@@ -124,10 +124,15 @@ describe("refresh", () => {
   test("an onCacheError that throws does not stop the refresh", async () => {
     const log = spyOn(console, "error").mockImplementation(() => {});
     const broken = createCache({ openStore: () => Promise.reject(new Error("broken")) });
-    const onCacheError = () => {
+    const failNow = () => {
       throw new Error("logging failed");
     };
-    expect(await refresh(broken, "a", async () => 1, { onCacheError })).toBe(1);
+    const failLater = () => Promise.reject(new Error("logging failed"));
+    for (const onCacheError of [failNow, failLater]) {
+      expect(await refresh(broken, "a", async () => 1, { onCacheError })).toBe(1);
+    }
+    // Both for reading and for writing. A rejection nobody handles would fail this test.
+    expect(log).toHaveBeenCalledTimes(4);
     log.mockRestore();
   });
 

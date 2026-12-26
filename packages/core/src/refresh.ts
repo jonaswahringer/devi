@@ -55,7 +55,7 @@ export async function refresh<T>(
     try {
       return await operation;
     } catch (error) {
-      if (onCacheError) notify(onCacheError, toDeviError(error));
+      if (onCacheError) void notify(onCacheError, toDeviError(error));
       else devi.reportCacheError(toDeviError(error));
       return undefined;
     }

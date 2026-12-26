@@ -122,10 +122,10 @@ describe("reporting problems", () => {
     expect(reported).toEqual(["quota", "quota"]);
   });
 
-  test("a value that can't be serialized is reported once", async () => {
+  test("a value that can't be serialized is reported once for each key", async () => {
     const { reported, devi } = createReportingCache();
-    for (let i = 0; i < 2; i++) await refresh(devi, "a", async () => 1n);
-    expect(reported).toEqual(["storage"]);
+    for (const key of ["a", "b", "a", "b"]) await refresh(devi, key, async () => 1n);
+    expect(reported).toEqual(["storage", "storage"]);
   });
 
   test("errors of direct calls are thrown, not reported", async () => {

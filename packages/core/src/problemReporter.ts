@@ -32,14 +32,17 @@ export class ProblemReporter {
     const problem = this.#problems.get(problemId(error));
     if (problem?.isReported) return;
     if (problem) problem.isReported = true;
-    notify(this.#onCacheError, error);
+    void notify(this.#onCacheError, error);
   }
 }
 
-/** Reporting a problem must not cause the next one, so errors of the handler end here. */
-export function notify(onCacheError: (error: DeviError) => void, error: DeviError): void {
+/** Reporting a problem must not cause the next one, so errors of the handler end here, also of an async one. */
+export async function notify(
+  onCacheError: (error: DeviError) => void | Promise<void>,
+  error: DeviError,
+): Promise<void> {
   try {
-    onCacheError(error);
+    await onCacheError(error);
   } catch (handlerError) {
     console.error("[devi] onCacheError failed.", handlerError);
   }

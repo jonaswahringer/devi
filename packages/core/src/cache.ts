@@ -234,7 +234,7 @@ class Cache implements Devi {
   #toStorable(key: string, value: unknown): string | Uint8Array {
     const operation = `value of ${key}`;
     try {
-      const data = this.#serialize(value);
+      const data = this.#serialize(key, value);
       if (sizeOf(key, data) > this.#maxSize) throw tooLargeError(key, this.#maxSize);
       this.#problems.succeeded(operation);
       return data;
@@ -244,13 +244,16 @@ class Cache implements Devi {
     }
   }
 
-  #serialize(value: unknown): string | Uint8Array {
+  #serialize(key: string, value: unknown): string | Uint8Array {
     if (value instanceof Uint8Array) return new Uint8Array(value);
-    const text = this.#serializer.stringify(value);
-    if (typeof text !== "string") {
-      throw new TypeError(`devi can't store a value of type ${typeof value}.`);
+    try {
+      const text = this.#serializer.stringify(value);
+      if (typeof text === "string") return text;
+    } catch (cause) {
+      const { message } = toDeviError(cause);
+      throw new DeviError("storage", `The value of "${key}" can't be stored: ${message}`, { cause });
     }
-    return text;
+    throw new DeviError("storage", `The value of "${key}" can't be stored: it is ${typeof value}.`);
   }
 
   #toEntry<T>(record: StoredRecord): DeviEntry<T> {
