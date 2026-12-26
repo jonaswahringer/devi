@@ -53,7 +53,7 @@ describe("worker protocol", () => {
     class SlowStore extends MemoryStore {
       override async read(key: string) {
         await Bun.sleep(key === "slow" ? 20 : 1);
-        return { key, data: key, etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 };
+        return { key, data: key, etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0, version: 1, size: 1 };
       }
     }
     const store = await open(new FakeWorker(async () => new SlowStore()));
@@ -74,16 +74,16 @@ describe("worker protocol", () => {
     }
     const store = await open(new FakeWorker(async () => new FullStore()));
     const write = store.write(
-      { key: "a", data: "1", etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 },
-      { now: 0, maxEntries: 1 },
+      { key: "a", data: "1", etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0, version: 1, size: 1 },
+      { now: 0, maxEntries: 1, maxSize: 1_000_000 },
     );
     await expect(write).rejects.toMatchObject({ name: "QuotaExceededError", message: "No space" });
-    expect(await store.keys(0)).toEqual([]);
+    expect(await store.keys(0, 1)).toEqual([]);
   });
 
   test("hands over bytes without a copy", async () => {
     const memory = new MemoryStore();
-    const record = { key: "a", etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0 };
+    const record = { key: "a", etag: null, updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0, version: 1, size: 1 };
     const inWorker = { ...record, data: new Uint8Array([1, 2, 3]) };
     memory.read = async () => inWorker;
     const store = await open(new FakeWorker(async () => memory));
@@ -96,25 +96,25 @@ describe("worker protocol", () => {
     const store = await open(worker);
     worker.reply({ id: 1, ok: true, result: "again" });
     worker.reply({ id: 999, ok: true, result: "unknown" });
-    expect(await store.keys(0)).toEqual([]);
+    expect(await store.keys(0, 1)).toEqual([]);
   });
 
   test("answers calls before open and unknown methods with an error", async () => {
     const replies: WorkerReply[] = [];
     const serve = createWorkerServer(async () => new MemoryStore(), (reply) => replies.push(reply));
-    await serve({ id: 1, method: "keys", args: [0] });
+    await serve({ id: 1, method: "keys", args: [0, 1] });
     await serve({ id: 2, method: "open", args: ["test"] });
-    await serve({ id: 3, method: "nope" as "keys", args: [0] });
+    await serve({ id: 3, method: "nope" as "keys", args: [0, 1] });
     expect(replies.map((reply) => [reply.id, reply.ok])).toEqual([[1, false], [2, true], [3, false]]);
   });
 
   test("a worker that crashes rejects open calls and later ones", async () => {
     const worker = new FakeWorker(async () => new MemoryStore());
     const store = await open(worker);
-    const waiting = store.keys(0);
+    const waiting = store.keys(0, 1);
     worker.crash();
     await expect(waiting).rejects.toMatchObject({ name: "WorkerFailure" });
-    await expect(store.keys(0)).rejects.toMatchObject({ name: "WorkerFailure" });
+    await expect(store.keys(0, 1)).rejects.toMatchObject({ name: "WorkerFailure" });
   });
 
   test("a worker that the browser does not start makes the storage unavailable", async () => {
@@ -137,7 +137,7 @@ describe("worker protocol", () => {
     const worker = new FakeWorker(async () => new MemoryStore());
     const store = await open(worker, 20);
     worker.isDead = true;
-    await expect(store.keys(0)).rejects.toMatchObject({ name: "WorkerFailure" });
+    await expect(store.keys(0, 1)).rejects.toMatchObject({ name: "WorkerFailure" });
     expect(worker.terminated).toBe(true);
   });
 
@@ -149,7 +149,7 @@ describe("worker protocol", () => {
       }
     }
     const store = await open(new FakeWorker(async () => new BusyStore()), 100);
-    expect(await store.keys(0)).toEqual(["done"]);
+    expect(await store.keys(0, 1)).toEqual(["done"]);
   });
 
   test("close lets running calls finish first", async () => {
@@ -159,7 +159,7 @@ describe("worker protocol", () => {
     memory.close = async () => void events.push("close");
     const worker = new FakeWorker(async () => memory);
     const store = await open(worker);
-    const keys = store.keys(0);
+    const keys = store.keys(0, 1);
     await store.close();
     expect(await keys).toEqual([]);
     expect(events).toEqual(["keys", "close"]);

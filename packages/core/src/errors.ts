@@ -2,7 +2,7 @@
  * - `closed`: the instance was closed.
  * - `unavailable`: this environment has no storage, for example during server rendering or because
  *   a security policy forbids it. Stays that way until the app starts again.
- * - `quota`: the device or browser has no space left for this app.
+ * - `quota`: the device or browser has no space left for this app, or a value exceeds `maxSize`.
  * - `timeout`: the storage did not answer in time. A write may still take effect later.
  * - `storage`: anything else that went wrong while reading or writing.
  */

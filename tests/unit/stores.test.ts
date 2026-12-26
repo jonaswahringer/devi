@@ -45,8 +45,8 @@ test("memory frees expired session entries without another call", async () => {
   const now = Date.now();
   const write = (key: string, expiresAt: number | null) =>
     store.write(
-      { key, data: key, etag: null, updatedAt: now, expiresAt, usedAt: now, startedAt: now },
-      { now, maxEntries: 10 },
+      { key, data: key, etag: null, updatedAt: now, expiresAt, usedAt: now, startedAt: now, version: 1, size: 1 },
+      { now, maxEntries: 10, maxSize: 1_000_000 },
     );
   await write("late", now + 60_000);
   await write("forever", null);
