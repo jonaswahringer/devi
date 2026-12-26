@@ -2,6 +2,7 @@ import type { Devi, SetOptions } from "./devi.ts";
 import { isDevelopment } from "./development.ts";
 import { type DeviError, toDeviError } from "./errors.ts";
 import { type FetchResult, isNotModified, toFetchResult } from "./fetchResult.ts";
+import { notify } from "./problemReporter.ts";
 import { getMatching, type Schema, warnIfNeverMatching } from "./schema.ts";
 import { timestamp } from "./timestamp.ts";
 
@@ -20,7 +21,8 @@ export interface RefreshOptions<T = unknown> extends Omit<SetOptions, "etag" | "
   signal?: AbortSignal;
   /**
    * What the value looks like. A stored value that does not fit counts as missing, for example
-   * after an app update. Values from the fetcher are not checked.
+   * after an app update. One that fits is used as the schema returns it, for example with defaults
+   * for new fields. Values from the fetcher are not checked.
    */
   schema?: Schema<T>;
   /**
@@ -46,15 +48,15 @@ export async function refresh<T>(
   fetcher: Fetcher<T>,
   options: RefreshOptions<T> = {},
 ): Promise<T> {
-  const { signal, schema, ttl, retention } = options;
-  const onCacheError = options.onCacheError ?? ((error) => devi.reportCacheError(error));
+  const { signal, schema, ttl, retention, onCacheError } = options;
   const startedAt = timestamp();
 
   async function ignoringCacheErrors<R>(operation: Promise<R>): Promise<R | undefined> {
     try {
       return await operation;
     } catch (error) {
-      onCacheError(toDeviError(error));
+      if (onCacheError) notify(onCacheError, toDeviError(error));
+      else devi.reportCacheError(toDeviError(error));
       return undefined;
     }
   }

@@ -121,6 +121,16 @@ describe("refresh", () => {
     expect(errors.map((error) => error.message)).toEqual(["broken", "broken"]);
   });
 
+  test("an onCacheError that throws does not stop the refresh", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const broken = createCache({ openStore: () => Promise.reject(new Error("broken")) });
+    const onCacheError = () => {
+      throw new Error("logging failed");
+    };
+    expect(await refresh(broken, "a", async () => 1, { onCacheError })).toBe(1);
+    log.mockRestore();
+  });
+
   test("replaces an entry that can't be read any more", async () => {
     const store = new MemoryStore();
     const limits = { now: 0, maxEntries: 10, maxSize: 1_000_000 };
@@ -152,6 +162,16 @@ describe("refresh with a schema", () => {
     );
     expect(value).toEqual({ name: "Ada" });
     expect((await devi.get("a"))?.value).toEqual({ name: "Ada" });
+  });
+
+  test("uses the stored value as the schema returns it", async () => {
+    await devi.set("a", { age: "42" }, { etag: '"1"' });
+    const schema = z.object({ age: z.coerce.number(), role: z.string().default("reader") });
+    const expected = { age: 42, role: "reader" };
+    const value = await refresh(devi, "a", async ({ cached }) => (expect(cached).toEqual(expected), notModified()), {
+      schema,
+    });
+    expect(value).toEqual(expected);
   });
 
   test("goes on without the cache if the schema throws", async () => {

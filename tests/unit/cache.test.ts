@@ -94,10 +94,14 @@ describe("reporting problems", () => {
     expect(reported).toEqual(["storage", "storage"]);
   });
 
-  test("a full disk lasts until a write works, whatever is read meanwhile", async () => {
+  test("a full disk lasts until a value is stored, whatever else works meanwhile", async () => {
     const { store, reported, load, devi } = createReportingCache();
     store.failure = new DOMException("No space", "QuotaExceededError");
-    for (let i = 0; i < 3; i++) await load();
+    for (let i = 0; i < 3; i++) {
+      await load();
+      await devi.renew("missing");
+      await devi.delete("a");
+    }
     expect(reported).toEqual(["quota"]);
     await expect(devi.set("a", 1)).rejects.toMatchObject({ code: "quota" });
     expect(reported).toEqual(["quota"]);
@@ -110,6 +114,18 @@ describe("reporting problems", () => {
       await devi.set("b", 1);
     }
     expect(reported).toEqual(["quota", "quota"]);
+  });
+
+  test("a value that is too large again after a smaller one is reported again", async () => {
+    const { reported, devi } = createReportingCache({ maxSize: 8 });
+    for (const value of ["too large", "ok", "too large"]) await refresh(devi, "a", async () => value);
+    expect(reported).toEqual(["quota", "quota"]);
+  });
+
+  test("a value that can't be serialized is reported once", async () => {
+    const { reported, devi } = createReportingCache();
+    for (let i = 0; i < 2; i++) await refresh(devi, "a", async () => 1n);
+    expect(reported).toEqual(["storage"]);
   });
 
   test("errors of direct calls are thrown, not reported", async () => {

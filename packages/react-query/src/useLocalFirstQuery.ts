@@ -82,13 +82,12 @@ function useSeededQuery(
   const [seededHash, setSeededHash] = useState<string>();
 
   useEffect(() => {
-    let isCurrent = true;
-    void seedQuery(queryClient, devi, queryKey, cacheKey, schema).then(() => {
-      if (isCurrent) setSeededHash(queryHash);
+    const controller = new AbortController();
+    const { signal } = controller;
+    void seedQuery(queryClient, devi, queryKey, cacheKey, schema, signal).then(() => {
+      if (!signal.aborted) setSeededHash(queryHash);
     });
-    return () => {
-      isCurrent = false;
-    };
+    return () => controller.abort();
     // `queryHash` stands for `queryKey`, which is a new array on every render. `schema` may be new, too.
   }, [queryClient, devi, queryHash, cacheKey]);
 

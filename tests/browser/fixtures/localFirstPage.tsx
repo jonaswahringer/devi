@@ -10,6 +10,9 @@ import { z } from "zod";
 
 declare global {
   var showId: (id: string) => void;
+  var finishCheck: () => void;
+  var signOut: () => Promise<void>;
+  var queryClient: QueryClient;
 }
 
 const params = new URLSearchParams(location.search);
@@ -30,20 +33,36 @@ function NewResult() {
   return `${status} ${fetchStatus} ${data ? data.text.toUpperCase() : "-"}`;
 }
 
+/** With `?check=held`, stored values are checked only once `finishCheck` is called. */
+const checked = new Promise<void>((resolve) => {
+  globalThis.finishCheck = resolve;
+  if (params.get("check") !== "held") resolve();
+});
+const Item = z.string().refine(() => checked.then(() => true));
+
 function Result() {
   const [id, setId] = useState(params.get("id") ?? "a");
   globalThis.showId = setId;
   const { status, fetchStatus, data } = useLocalFirstQuery({
     queryKey: ["item", id],
     queryFn: etagFetch<string>("/api"),
-    schema: z.string(),
+    schema: Item,
     staleTime: Number(params.get("staleTime") ?? 0),
     enabled: params.get("enabled") !== "false",
   });
   return `${status} ${fetchStatus} ${data ?? "-"}`;
 }
 
-createRoot(document.getElementById("root")!).render(
+const root = createRoot(document.getElementById("root")!);
+globalThis.queryClient = queryClient;
+globalThis.signOut = async () => {
+  root.unmount();
+  await queryClient.cancelQueries();
+  await devi.clear();
+  queryClient.clear();
+};
+
+root.render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <DeviProvider devi={devi}>

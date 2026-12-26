@@ -19,14 +19,19 @@ type SchemaResult<T> =
   | { readonly value: T; readonly issues?: undefined }
   | { readonly issues: readonly { readonly message: string }[] };
 
-/** Like `devi.get`, but an entry that does not fit the schema counts as missing. */
+/**
+ * Like `devi.get`, but an entry that does not fit the schema counts as missing. The value is the one
+ * the schema returns, because a schema may convert values or fill in defaults.
+ */
 export async function getMatching<T>(
   devi: Devi,
   key: string,
   schema: Schema<T> | undefined,
 ): Promise<DeviEntry<T> | undefined> {
   const entry = await devi.get<T>(key);
-  return entry && (await matches(schema, entry.value)) ? entry : undefined;
+  if (!entry || !schema) return entry;
+  const result = await schema["~standard"].validate(entry.value);
+  return result.issues ? undefined : { ...entry, value: result.value };
 }
 
 /**
@@ -39,14 +44,10 @@ export async function warnIfNeverMatching(
   schema: Schema,
 ): Promise<void> {
   const entry = await devi.get(key);
-  if (!entry || (await matches(schema, entry.value))) return;
+  if (!entry || !(await schema["~standard"].validate(entry.value)).issues) return;
   warnInDevelopment(
     `schema ${key}`,
     `The value of "${key}" does not fit its schema any more once it is stored, so it is never shown ` +
       "from the cache. A schema has to describe the value after JSON: for example, dates are text there.",
   );
-}
-
-async function matches(schema: Schema | undefined, value: unknown): Promise<boolean> {
-  return !schema || !(await schema["~standard"].validate(value)).issues;
 }

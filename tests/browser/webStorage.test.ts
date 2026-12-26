@@ -83,7 +83,7 @@ describe("reloads and tabs", () => {
     expect(result.bytes).toEqual([1, 2, 3]);
   });
 
-  test("two tabs share entries and the size limit while both write", async () => {
+  test("two tabs share entries and the limit while both write", async () => {
     const url = startSite();
     const tabs = await Promise.all([1, 2].map(() => openTab(url, { maxEntries: 30 })));
     await Promise.all(

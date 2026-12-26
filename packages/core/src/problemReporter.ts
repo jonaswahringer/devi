@@ -1,11 +1,8 @@
 import type { DeviError } from "./errors.ts";
 
-/** Reading may work while writing does not, for example on a full disk. */
-export type CallKind = "read" | "write";
-
 interface Problem {
-  /** The problem is over when a call of this kind succeeds. `undefined`: it does not go away. */
-  kind: CallKind | undefined;
+  /** What failed. The problem is over when the same succeeds: with a full disk, only `set` may fail. */
+  operation: string;
   isReported: boolean;
 }
 
@@ -19,14 +16,14 @@ export class ProblemReporter {
   }
 
   /** A call failed. The caller gets the error, so this alone reports nothing. */
-  failed(error: DeviError, kind: CallKind | undefined): void {
+  failed(error: DeviError, operation: string): void {
     const id = problemId(error);
-    if (!this.#problems.has(id)) this.#problems.set(id, { kind, isReported: false });
+    if (!this.#problems.has(id)) this.#problems.set(id, { operation, isReported: false });
   }
 
-  succeeded(kind: CallKind): void {
+  succeeded(operation: string): void {
     for (const [id, problem] of this.#problems) {
-      if (problem.kind === kind) this.#problems.delete(id);
+      if (problem.operation === operation) this.#problems.delete(id);
     }
   }
 
@@ -35,12 +32,16 @@ export class ProblemReporter {
     const problem = this.#problems.get(problemId(error));
     if (problem?.isReported) return;
     if (problem) problem.isReported = true;
-    try {
-      this.#onCacheError(error);
-    } catch (handlerError) {
-      // Reporting a problem must not cause the next one.
-      console.error("[devi] onCacheError failed.", handlerError);
-    }
+    notify(this.#onCacheError, error);
+  }
+}
+
+/** Reporting a problem must not cause the next one, so errors of the handler end here. */
+export function notify(onCacheError: (error: DeviError) => void, error: DeviError): void {
+  try {
+    onCacheError(error);
+  } catch (handlerError) {
+    console.error("[devi] onCacheError failed.", handlerError);
   }
 }
 

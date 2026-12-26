@@ -50,7 +50,8 @@ So `schema` is required: a stored value that does not fit is ignored and loaded 
 
 - Any library that follows [Standard Schema](https://standardschema.dev) works, such as Zod, Valibot
   or ArkType. Values from the server are not checked.
-- Describe the value as it is after JSON. A `Date`, for example, is text there. During development,
+- Describe the value as it is after JSON. A `Date`, for example, is text there. If the schema converts
+  a stored value or fills in defaults, your app gets the result. During development,
   a warning says so if a value does not fit its schema any more once it is stored.
 - A missing or outdated schema is a type error. Vite does not check types, so run `tsc` in your build.
 - `schema: "unchecked"` turns the check off. Then raise the `version` in `createDevi` when the shape

@@ -10,7 +10,7 @@ import type {
 import { warnInDevelopment } from "./development.ts";
 import { DeviError, StoreLostError, toDeviError } from "./errors.ts";
 import { MemoryStore } from "./memoryStore.ts";
-import { type CallKind, ProblemReporter } from "./problemReporter.ts";
+import { ProblemReporter } from "./problemReporter.ts";
 import { isExpired, type Limits, type Store, type StoredRecord } from "./store.ts";
 import { timestamp } from "./timestamp.ts";
 
@@ -29,6 +29,9 @@ const USED_AT_PRECISION_MS = 60_000;
  * A healthy storage answers within a few milliseconds, also right after opening.
  */
 const TIME_LIMIT_MS = 500;
+
+/** A storage that does not answer affects all calls, so any answer in time shows that this is over. */
+const ANY_CALL = "any call";
 
 export interface CacheConfig extends Omit<DeviOptions, "name"> {
   /** Called on first use, and again if it failed or if the store was lost, but not after `unavailable`. */
@@ -68,7 +71,7 @@ class Cache implements Devi {
   }
 
   get<T = unknown>(key: string): Promise<DeviEntry<T> | undefined> {
-    return this.#run("read", async (persistent) => {
+    return this.#run("get", async (persistent) => {
       const now = Date.now();
       for (const store of [this.#session, persistent]) {
         const record = await store.read(key);
@@ -85,18 +88,12 @@ class Cache implements Devi {
 
   async set(key: string, value: unknown, options: SetOptions = {}): Promise<void> {
     // Serialized before anything async, so later changes to the object are not stored.
-    const data = this.#serialize(value);
+    const data = this.#toStorable(key, value);
     if (typeof data === "string" && data.length > LARGE_TEXT_LENGTH) warnAboutLargeText(key, data);
     const ttl = validTtl(options.ttl ?? this.#ttl);
     const startedAt = options.startedAt ?? timestamp();
     const onlyIfCurrent = options.startedAt !== undefined;
-    const size = key.length + data.length;
-    if (size > this.#maxSize) {
-      const error = tooLargeError(key, this.#maxSize);
-      this.#problems.failed(error, undefined);
-      throw error;
-    }
-    return this.#run("write", async (persistent) => {
+    return this.#run("set", async (persistent) => {
       const now = Date.now();
       const record: StoredRecord = {
         key,
@@ -107,7 +104,7 @@ class Cache implements Devi {
         usedAt: this.#tick(),
         startedAt,
         version: this.#version,
-        size,
+        size: sizeOf(key, data),
       };
       const [target, other] =
         options.retention === "session"
@@ -120,7 +117,7 @@ class Cache implements Devi {
 
   async renew(key: string, { etag, ttl }: RenewOptions = {}): Promise<boolean> {
     const lifetime = validTtl(ttl ?? this.#ttl);
-    return this.#run("write", async (persistent) => {
+    return this.#run("renew", async (persistent) => {
       const now = Date.now();
       const renewal = { now, expiresAt: expiry(now, lifetime), etag, version: this.#version };
       const renewed = await Promise.all([
@@ -133,20 +130,20 @@ class Cache implements Devi {
 
   delete(key: string): Promise<void> {
     const now = timestamp();
-    return this.#run("write", async (persistent) => {
+    return this.#run("delete", async (persistent) => {
       await Promise.all([this.#session.remove(key, now), persistent.remove(key, now)]);
     }, "always");
   }
 
   clear(): Promise<void> {
     const now = timestamp();
-    return this.#run("write", async (persistent) => {
+    return this.#run("clear", async (persistent) => {
       await Promise.all([this.#session.clear(now), persistent.clear(now)]);
     }, "always");
   }
 
   keys(): Promise<string[]> {
-    return this.#run("read", async (persistent) => {
+    return this.#run("keys", async (persistent) => {
       const now = Date.now();
       const keys = await Promise.all(
         [this.#session, persistent].map((store) => store.keys(now, this.#version)),
@@ -180,7 +177,7 @@ class Cache implements Devi {
    * piling up. Removals are the exception (`always`): they have to take effect once it answers again.
    */
   async #run<R>(
-    kind: CallKind,
+    name: string,
     operation: (persistent: Store) => Promise<R>,
     whenStalled: "fail" | "always" = "fail",
   ): Promise<R> {
@@ -188,11 +185,12 @@ class Cache implements Devi {
       if (this.#closed) throw new DeviError("closed", "This devi instance is closed.");
       if (this.#guard.isStalled && whenStalled === "fail") throw this.#guard.timeoutError();
       const result = await this.#guard.watch(this.#callStore(operation));
-      this.#problems.succeeded(kind);
+      this.#problems.succeeded(name);
+      this.#problems.succeeded(ANY_CALL);
       return result;
     } catch (cause) {
       const error = toDeviError(cause);
-      this.#problems.failed(error, kind);
+      this.#problems.failed(error, error.code === "timeout" ? ANY_CALL : name);
       throw error;
     }
   }
@@ -233,6 +231,19 @@ class Cache implements Devi {
     return this.#lastTick;
   }
 
+  #toStorable(key: string, value: unknown): string | Uint8Array {
+    const operation = `value of ${key}`;
+    try {
+      const data = this.#serialize(value);
+      if (sizeOf(key, data) > this.#maxSize) throw tooLargeError(key, this.#maxSize);
+      this.#problems.succeeded(operation);
+      return data;
+    } catch (error) {
+      this.#problems.failed(toDeviError(error), operation);
+      throw error;
+    }
+  }
+
   #serialize(value: unknown): string | Uint8Array {
     if (value instanceof Uint8Array) return new Uint8Array(value);
     const text = this.#serializer.stringify(value);
@@ -267,6 +278,11 @@ function warnAboutLargeText(key: string, text: string): void {
     `"${key}" is ${megabytes} MB of JSON. Reading or writing it can briefly freeze the app. ` +
       "Consider splitting it into smaller entries, such as one per page of results.",
   );
+}
+
+/** What an entry counts towards `maxSize`. */
+function sizeOf(key: string, data: string | Uint8Array): number {
+  return key.length + data.length;
 }
 
 function expiry(now: number, ttl: number): number | null {

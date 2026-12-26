@@ -159,6 +159,22 @@ test("a changed query key shows the entry of the new key", async () => {
   await expectPage("pending idle -");
 });
 
+test("a stored value that is still being read does not come back after a sign out", async () => {
+  await page.goto(site.url.href);
+  await expectPage("success idle one");
+  await page.goto(`${site.url}?check=held`);
+  await expectPage("pending idle -");
+  const queries = await page.evaluate(async () => {
+    // Long enough for the value to arrive from the worker and wait for the check.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await globalThis.signOut();
+    globalThis.finishCheck();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return globalThis.queryClient.getQueryCache().getAll().length;
+  });
+  expect(queries).toBe(0);
+});
+
 test("a request goes out even if another tab blocks the storage", async () => {
   await page.goto(site.url.href);
   await expectPage("success idle one");
