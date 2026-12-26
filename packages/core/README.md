@@ -25,6 +25,10 @@ entry?.value; // { name: "Ada" }
 
 Values can be anything JSON can express, or a `Uint8Array`.
 
+Keep single JSON values small, for example one entry per page of a feed: turning 5 MB of text into objects
+takes about 5 ms on a fast computer and over 20 ms on a slow one, and nothing else happens meanwhile.
+Above 1 MB, devi warns in the console during development. The total size of the cache does not matter for this.
+
 `createDevi` returns a `Devi`:
 
 | Method | What it does |

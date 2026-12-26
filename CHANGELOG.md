@@ -16,6 +16,7 @@ First version that stores anything. Before, reads and writes did nothing.
   recently used entries go first.
 - `schema` in `useLocalFirstQuery` (required) and `refresh`: a stored value that does not fit, for
   example after an app update, is loaded again.
+- During development, a warning for JSON values above 1 MB, which can briefly freeze an app.
 - `version` in `createDevi`: raise it to leave stored values of an older app version behind.
 - `refresh` and `etagFetch`: ask the server with the ETag of the cached value and handle 304 and 200.
 - `DeviError` with a code for every way the cache can fail, and `onCacheError` in `createDevi` to hear

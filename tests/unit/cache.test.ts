@@ -171,6 +171,16 @@ describe("limits and versions", () => {
     expect(await first.get("a")).toBeUndefined();
   });
 
+  test("warns once about a large JSON value, not about bytes", async () => {
+    const warnings = spyOn(console, "warn").mockImplementation(() => {});
+    const { devi } = createTestCache();
+    await devi.set("bytes", new Uint8Array(2_000_000));
+    await devi.set("small", "x".repeat(999_000));
+    for (let i = 0; i < 2; i++) await devi.set("feed", "x".repeat(2_500_000));
+    expect(warnings.mock.calls).toEqual([[expect.stringContaining('"feed" is 2.5 MB of JSON')]]);
+    warnings.mockRestore();
+  });
+
   test("deleting works across versions", async () => {
     const store = new MemoryStore();
     const [first, second] = [1, 2].map((version) => createTestCache({ version }, store).devi);
