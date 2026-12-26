@@ -1,6 +1,6 @@
 "use client";
 
-import { type Fetcher, refresh, type Retention } from "@devi/core";
+import { type Fetcher, refresh, type Retention, type Schema } from "@devi/core";
 import { useDevi } from "@devi/react";
 import {
   hashKey,
@@ -23,6 +23,13 @@ export interface LocalFirstQueryOptions<TQueryFnData, TData = TQueryFnData>
    * to let the server answer 304 if nothing changed.
    */
   queryFn: Fetcher<TQueryFnData>;
+  /**
+   * What the value looks like: a schema of Zod, Valibot or any other library that follows
+   * https://standardschema.dev. A stored value that does not fit is ignored and loaded again,
+   * so an app update never has to work with old data. `"unchecked"` turns that off: then raise the
+   * `version` of the devi instance when the shape changes.
+   */
+  schema: Schema<TQueryFnData> | "unchecked";
   /** `false` stops the request. A cached value is shown anyway. */
   enabled?: boolean;
   /** Key of the entry in devi. Default: derived from `queryKey`. */
@@ -49,20 +56,26 @@ export function useLocalFirstQuery<TQueryFnData, TData = TQueryFnData>(
     cacheKey = hashKey(options.queryKey),
     ttl,
     retention,
+    schema: schemaOption,
     ...queryOptions
   } = options;
+  const schema = schemaOption === "unchecked" ? undefined : schemaOption;
   const devi = useDevi();
-  const isSeeded = useSeededQuery(options.queryKey, cacheKey);
+  const isSeeded = useSeededQuery(options.queryKey, cacheKey, schema);
 
   return useQuery({
     ...queryOptions,
     enabled: enabled && isSeeded,
-    queryFn: ({ signal }) => refresh(devi, cacheKey, queryFn, { signal, ttl, retention }),
+    queryFn: ({ signal }) => refresh(devi, cacheKey, queryFn, { signal, schema, ttl, retention }),
   });
 }
 
 /** Seeds the query from devi. Returns whether that is done, with or without a cached value. */
-function useSeededQuery(queryKey: QueryKey, cacheKey: string): boolean {
+function useSeededQuery(
+  queryKey: QueryKey,
+  cacheKey: string,
+  schema: Schema | undefined,
+): boolean {
   const devi = useDevi();
   const queryClient = useQueryClient();
   const queryHash = hashKey(queryKey);
@@ -70,13 +83,13 @@ function useSeededQuery(queryKey: QueryKey, cacheKey: string): boolean {
 
   useEffect(() => {
     let isCurrent = true;
-    void seedQuery(queryClient, devi, queryKey, cacheKey).then(() => {
+    void seedQuery(queryClient, devi, queryKey, cacheKey, schema).then(() => {
       if (isCurrent) setSeededHash(queryHash);
     });
     return () => {
       isCurrent = false;
     };
-    // `queryHash` stands for `queryKey`, which is a new array on every render.
+    // `queryHash` stands for `queryKey`, which is a new array on every render. `schema` may be new, too.
   }, [queryClient, devi, queryHash, cacheKey]);
 
   return seededHash === queryHash || hasData(queryClient, queryKey);

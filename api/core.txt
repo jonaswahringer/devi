@@ -74,8 +74,9 @@ export interface NotModified {
     readonly [RESULT]: "not-modified";
 }
 
-export interface RefreshOptions extends Omit<SetOptions, "etag" | "startedAt"> {
+export interface RefreshOptions<T = unknown> extends Omit<SetOptions, "etag" | "startedAt"> {
     signal?: AbortSignal;
+    schema?: Schema<T>;
     onCacheError?: (error: DeviError) => void;
 }
 
@@ -84,6 +85,14 @@ export interface RenewOptions extends TtlOptions {
 }
 
 export type Retention = "persistent" | "session";
+
+export interface Schema<T = unknown> {
+    readonly "~standard": {
+        readonly version: 1;
+        readonly vendor: string;
+        readonly validate: (value: unknown) => SchemaResult<T> | Promise<SchemaResult<T>>;
+    };
+}
 
 export interface SetOptions extends TtlOptions {
     retention?: Retention;
@@ -103,4 +112,4 @@ export declare function fresh<T>(value: T, options?: {
 
 export declare function notModified(): NotModified;
 
-export declare function refresh<T>(devi: Devi, key: string, fetcher: Fetcher<T>, options?: RefreshOptions): Promise<T>;
+export declare function refresh<T>(devi: Devi, key: string, fetcher: Fetcher<T>, options?: RefreshOptions<T>): Promise<T>;

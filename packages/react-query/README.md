@@ -16,11 +16,16 @@ Put `DeviProvider` next to your `QueryClientProvider`, then use `useLocalFirstQu
 ```tsx
 import { etagFetch } from "@devi/core";
 import { useLocalFirstQuery } from "@devi/react-query";
+import { z } from "zod";
+
+const Post = z.object({ id: z.number(), title: z.string() });
+type Post = z.infer<typeof Post>;
 
 function Feed() {
   const { data, isFetching, error } = useLocalFirstQuery({
     queryKey: ["feed"],
     queryFn: etagFetch<Post[]>("/api/feed"),
+    schema: z.array(Post),
     staleTime: 30_000,
   });
 
@@ -39,12 +44,27 @@ If the request fails, the cached value stays on screen and `error` is set.
 the same value twice; for other clients see "Your own fetcher" in
 [`@devi/core`](https://github.com/jonaswahringer/devi/tree/main/packages/core#readme).
 
+## The schema
+
+Stored values outlive the code that wrote them. Without a check, an app update that expects another
+shape would show the old value first, and could crash on it before it asks the server for a new one.
+So `schema` is required: a stored value that does not fit is ignored and loaded again.
+
+- Any library that follows [Standard Schema](https://standardschema.dev) works, such as Zod, Valibot
+  or ArkType. Values from the server are not checked.
+- Describe the value as it is after JSON. A `Date`, for example, is text there. During development,
+  a warning says so if a value does not fit its schema any more once it is stored.
+- A missing or outdated schema is a type error. Vite does not check types, so run `tsc` in your build.
+- `schema: "unchecked"` turns the check off. Then raise the `version` in `createDevi` when the shape
+  changes. Do so too if only the meaning changes, for example euros to cents: no schema can see that.
+
 ## Options
 
 `LocalFirstQueryOptions` are the options of `useQuery`, with these differences:
 
 | Option | Default | |
 |--------|---------|---|
+| `schema` | required | What the value looks like, or `"unchecked"` |
 | `ttl` | that of the devi instance | How long the entry may be shown, in milliseconds |
 | `retention` | `"persistent"` | `"session"` keeps the entry in memory only |
 | `cacheKey` | derived from `queryKey` | Key of the entry in devi |

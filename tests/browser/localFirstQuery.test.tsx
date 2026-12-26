@@ -112,6 +112,17 @@ test("staleTime also holds after a reload", async () => {
   expect(api.answers).toEqual([200]);
 });
 
+test("an app update that expects another shape loads the value again", async () => {
+  await page.goto(site.url.href);
+  await expectPage("success idle one");
+  // The server did not change, so with the old ETag it would answer 304 and the old value would stay.
+  await page.goto(`${site.url}?app=new`);
+  await expectPage("success idle ONE");
+  await page.reload();
+  await expectPage("success idle ONE");
+  expect(api.answers).toEqual([200, 200, 304]);
+});
+
 test("a disabled query shows the cache without a request", async () => {
   await page.goto(site.url.href);
   await expectPage("success idle one");

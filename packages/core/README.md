@@ -80,7 +80,11 @@ show(await refresh(devi, "feed", etagFetch<Feed>("/api/feed"))); // then current
 | 304 | keeps the value and restarts its lifetime | resolves to the cached value |
 | anything else | stays as it is | throws a `DeviHttpError` with `status` and `response` |
 
-- `RefreshOptions`: `ttl`, `retention`, `signal`, `onCacheError`.
+- `RefreshOptions`: `ttl`, `retention`, `signal`, `schema`, `onCacheError`.
+- `schema` (`Schema`) says what the value looks like, with Zod, Valibot or any other library that follows
+  [Standard Schema](https://standardschema.dev). A stored value that does not fit, for example after an
+  app update, counts as missing. It has to describe the value after JSON, where a `Date` is text.
+  `devi.get` does not check anything.
 - After `signal` is aborted, nothing is written.
 - An outdated answer is returned, but not stored: if the entry was deleted, cleared or set by a later
   request while this one was running, that stays. This also holds between tabs.

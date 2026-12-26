@@ -14,6 +14,8 @@ First version that stores anything. Before, reads and writes did nothing.
 - Lifetimes (`ttl`) and entries that never touch the disk (`retention: "session"`).
 - Limits for the number of entries (`maxEntries`, 1000) and their size (`maxSize`, 50 MB). The least
   recently used entries go first.
+- `schema` in `useLocalFirstQuery` (required) and `refresh`: a stored value that does not fit, for
+  example after an app update, is loaded again.
 - `version` in `createDevi`: raise it to leave stored values of an older app version behind.
 - `refresh` and `etagFetch`: ask the server with the ETag of the cached value and handle 304 and 200.
 - `DeviError` with a code for every way the cache can fail, and `onCacheError` in `createDevi` to hear

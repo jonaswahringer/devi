@@ -8,10 +8,11 @@
 const { data, isFetching } = useLocalFirstQuery({
   queryKey: ["feed"],
   queryFn: etagFetch<Post[]>("/api/feed"),
+  schema: z.array(Post),
 });
 ```
 
-On a reload, `data` is there before the request is answered. If nothing changed, the server only says `304`.
+On a reload, `data` is there before the request is answered. If nothing changed, the server only says `304`. If an app update expects another shape than the stored one, the `schema` notices and the value is loaded again.
 
 > **Status:** 0.1.0, not published yet. What is still open: [RELEASE.md](./RELEASE.md).
 
