@@ -9,10 +9,10 @@ const server = Bun.serve({
   port: 8080,
   routes: {
     "/": index,
-    "/vanilla": vanilla,
-    "/standalone": standalone,
-    "/react": react,
-    "/react-query": reactQuery,
+    "/vanilla/": vanilla,
+    "/standalone/": standalone,
+    "/react/": react,
+    "/react-query/": reactQuery,
   },
 });
 

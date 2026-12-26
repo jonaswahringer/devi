@@ -74,11 +74,13 @@ So `schema` is required: a stored value that does not fit is ignored and loaded 
 
 ## Sign out
 
-Clear both caches. Cancel running requests first, so none of them shows its result afterwards. devi does not
-store an answer to a request from before `clear()` in any case.
+First stop showing the components of the signed-in user, because they would load their data again.
+Then clear devi before TanStack Query, so that no stored value gets back into the query cache:
 
 ```ts
 await queryClient.cancelQueries();
-queryClient.clear();
 await devi.clear();
+queryClient.clear();
 ```
+
+devi does not store an answer to a request from before `clear()`.

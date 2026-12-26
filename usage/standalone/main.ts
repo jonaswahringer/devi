@@ -20,7 +20,7 @@ const post = localFirst(
     onChange({ value, error, isLoading }) {
       title.textContent = value?.title ?? "Nothing stored yet";
       if (isLoading) status.textContent = "Loading…";
-      else status.textContent = error ? "Could not load the current post, trying again" : "Up to date";
+      else status.textContent = error ? "Could not load the current post" : "Up to date";
     },
   },
 );

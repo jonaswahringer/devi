@@ -8,6 +8,7 @@ import type { LocalFirst } from "../../usage/standalone/localFirst.ts";
 
 declare global {
   var item: LocalFirst;
+  var log: string[];
 }
 
 let site: Awaited<ReturnType<typeof serveItemSite>>;
@@ -67,18 +68,36 @@ test("tries again as soon as the device is online", async () => {
   await expectPage("two current");
 });
 
+test("a connection that returns during a request starts the next try at once", async () => {
+  site.holdAnswers();
+  const requested = page.waitForRequest("**/api");
+  await open("timeout=300", "- loading");
+  await requested;
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  // Only the request that is already running stays without an answer.
+  site.api.gate = Promise.resolve();
+  await expectPage("one current");
+  expect(await page.evaluate(() => log)).toEqual([
+    "- loading", "fetch", "- failed", "- loading", "fetch", "one current",
+  ]);
+});
+
 test("gives up on a request without an answer, and tries again", async () => {
-  const release = site.holdAnswers();
+  site.holdAnswers();
+  const gaveUp = page.waitForEvent("requestfailed");
   await open("timeout=200&retry=300", "- failed");
-  release();
+  await gaveUp;
+  site.api.gate = Promise.resolve();
   await expectPage("one current");
 });
 
 test("does not repeat a request that the server rejects", async () => {
+  await page.clock.install();
   site.api.status = 404;
-  await open("retry=20", "- failed");
-  await page.waitForTimeout(200);
-  expect(site.api.answers).toEqual([404]);
+  await open("retry=1000", "- failed");
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await page.clock.runFor(5000);
+  expect(await page.evaluate(() => log)).toEqual(["- loading", "fetch", "- failed"]);
 });
 
 test("overlapping reloads share one request", async () => {
@@ -87,16 +106,33 @@ test("overlapping reloads share one request", async () => {
   expect(site.api.answers).toEqual([200, 304]);
 });
 
-test("after stop, nothing is shown, stored or tried again", async () => {
+test("stop cancels the request, and nothing is shown, stored or requested afterwards", async () => {
   const release = site.holdAnswers();
-  await open("retry=20", "- loading");
-  const keys = await page.evaluate(async () => {
-    item.stop();
-    await item.reload();
-    return (globalThis as unknown as { devi: Devi }).devi.keys();
-  });
+  const requested = page.waitForRequest("**/api");
+  await open("", "- loading");
+  await requested;
+  const cancelled = page.waitForEvent("requestfailed");
+  await page.evaluate(() => item.stop());
+  await cancelled;
   release();
-  await page.waitForTimeout(100);
+  const [keys, seen] = await page.evaluate(async () => {
+    await item.reload();
+    return [await (globalThis as unknown as { devi: Devi }).devi.keys(), log] as const;
+  });
   expect(keys).toEqual([]);
-  expect(await page.textContent("#root")).toBe("- loading");
+  expect(seen).toEqual(["- loading", "fetch"]);
+});
+
+test("stop while the cache is being read prevents the request", async () => {
+  await open("", "one current");
+  const seen = await page.evaluate(async () => {
+    log.length = 0;
+    const reload = item.reload();
+    // The read needs an answer from the worker, which can't arrive before the next task.
+    while (log.length === 0) await Promise.resolve();
+    item.stop();
+    await reload;
+    return log;
+  });
+  expect(seen).toEqual(["one loading"]);
 });

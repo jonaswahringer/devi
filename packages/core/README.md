@@ -124,9 +124,12 @@ to a library such as TanStack Query.
 **devi makes sure that**
 
 - stored values can be read without a network, as soon as your app and devi have loaded;
-- a failed refresh leaves the stored value as it is, and rejects with the error;
-- a failing cache does not stop a refresh;
-- missing, expired and outdated entries come back as `undefined`, never as old data.
+- a failed `refresh` leaves the stored value as it is, and rejects with the error;
+- a failing cache does not stop a `refresh`;
+- reading an entry gives `undefined` if it is missing, expired or from another `version` of your app;
+- with a `schema`, `refresh` also ignores a stored value that does not fit;
+- an answer that is older than the stored value, or than a `delete` or `clear`, is not stored. The
+  `refresh` that asked for it still returns it.
 
 **Your app has to**
 
@@ -139,7 +142,7 @@ to a library such as TanStack Query.
 | Tell the user about errors | your code | your code |
 
 [`localFirst.ts`](https://github.com/jonaswahringer/devi/blob/main/usage/standalone/localFirst.ts) does all of
-this for browsers in about 100 lines, and is tested during outages. Copy it and change what you need.
+this for browsers in about 130 lines, and is tested during outages. Copy it and change what you need.
 
 ## Errors
 
