@@ -1,0 +1,70 @@
+/**
+ * Where an entry lives.
+ *
+ * - `persistent`: on disk. Survives reloads and restarts.
+ * - `session`: in memory only, never on disk. Gone after a reload or restart.
+ */
+export type Retention = "persistent" | "session";
+
+export interface DeviEntry<T = unknown> {
+  key: string;
+  value: T;
+  /** Version of the value as named by the server, used for conditional requests. */
+  etag: string | undefined;
+  /** When the value was last written or confirmed by the server (epoch milliseconds). */
+  updatedAt: number;
+  /** When the entry stops being readable (epoch milliseconds). `undefined`: never. */
+  expiresAt: number | undefined;
+}
+
+export interface TtlOptions {
+  /** Lifetime in milliseconds. `Infinity` never expires. Default: the `ttl` of the instance. */
+  ttl?: number;
+}
+
+export interface SetOptions extends TtlOptions {
+  /** Default: `persistent`. */
+  retention?: Retention;
+  etag?: string;
+}
+
+export interface RenewOptions extends TtlOptions {
+  /** Renew only if the stored entry still has this ETag. */
+  etag?: string;
+}
+
+/** Turns values into text and back. `JSON` and `superjson` both fit. */
+export interface DeviSerializer {
+  stringify(value: unknown): string | undefined;
+  parse(text: string): unknown;
+}
+
+/** Options that every platform's `createDevi` accepts. */
+export interface DeviOptions {
+  /** Database name. Different names never share entries. Default: `default`. */
+  name?: string;
+  /** Default lifetime of entries in milliseconds. Default: `Infinity`. */
+  ttl?: number;
+  /** Beyond this, the least recently used entries are removed. Default: 1000. */
+  maxEntries?: number;
+  serializer?: DeviSerializer;
+}
+
+/** An on-device cache. Every platform package returns this interface from `createDevi`. */
+export interface Devi {
+  /** The entry, or `undefined` if there is none or it has expired. */
+  get<T = unknown>(key: string): Promise<DeviEntry<T> | undefined>;
+  /** Bytes (`Uint8Array`) are stored as they are, everything else goes through the serializer. */
+  set(key: string, value: unknown, options?: SetOptions): Promise<void>;
+  /**
+   * Restart the lifetime of an entry without changing its value, for example after a 304.
+   * Resolves to `false` if there was nothing to renew.
+   */
+  renew(key: string, options?: RenewOptions): Promise<boolean>;
+  delete(key: string): Promise<void>;
+  clear(): Promise<void>;
+  keys(): Promise<string[]>;
+  size(): Promise<number>;
+  /** Release the database. Later calls reject with a `closed` error. */
+  close(): Promise<void>;
+}

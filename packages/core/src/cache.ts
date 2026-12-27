@@ -1,0 +1,199 @@
+import type {
+  Devi,
+  DeviEntry,
+  DeviOptions,
+  DeviSerializer,
+  RenewOptions,
+  SetOptions,
+} from "./devi.ts";
+import { DeviError, toDeviError } from "./errors.ts";
+import { MemoryStore } from "./memoryStore.ts";
+import { isExpired, type Limits, type Store, type StoredRecord } from "./store.ts";
+
+const DEFAULT_MAX_ENTRIES = 1000;
+
+/** Reads within this time don't write a new "last used" time, so most reads stay read-only. */
+const USED_AT_PRECISION_MS = 60_000;
+
+export interface CacheConfig extends Omit<DeviOptions, "name"> {
+  /** Called on first use, and again if it failed. */
+  openStore: () => Promise<Store>;
+}
+
+/** The caching policy shared by all platforms, on top of a platform's {@link Store}. */
+export function createCache(config: CacheConfig): Devi {
+  return new Cache(config);
+}
+
+class Cache implements Devi {
+  readonly #session = new MemoryStore();
+  readonly #openStore: () => Promise<Store>;
+  readonly #ttl: number;
+  readonly #maxEntries: number;
+  readonly #serializer: DeviSerializer;
+  #persistent: Promise<Store> | undefined;
+  #closed = false;
+  #lastTick = 0;
+
+  constructor({ openStore, ttl, maxEntries, serializer }: CacheConfig) {
+    this.#openStore = openStore;
+    this.#ttl = validTtl(ttl ?? Infinity);
+    this.#maxEntries = validMaxEntries(maxEntries ?? DEFAULT_MAX_ENTRIES);
+    this.#serializer = serializer ?? JSON;
+  }
+
+  get<T = unknown>(key: string): Promise<DeviEntry<T> | undefined> {
+    return this.#run(async (persistent) => {
+      const now = Date.now();
+      for (const store of [this.#session, persistent]) {
+        const record = await store.read(key);
+        if (!record || isExpired(record, now)) continue;
+        if (now - record.usedAt >= USED_AT_PRECISION_MS) {
+          // Only affects which entry is evicted first, so the read neither waits nor fails.
+          store.markUsed(key, this.#tick()).catch(() => {});
+        }
+        return this.#toEntry<T>(record);
+      }
+      return undefined;
+    });
+  }
+
+  async set(key: string, value: unknown, options: SetOptions = {}): Promise<void> {
+    // Serialized before anything async, so later changes to the object are not stored.
+    const data = this.#serialize(value);
+    const ttl = validTtl(options.ttl ?? this.#ttl);
+    return this.#run(async (persistent) => {
+      const now = Date.now();
+      const record: StoredRecord = {
+        key,
+        data,
+        etag: options.etag ?? null,
+        updatedAt: now,
+        expiresAt: expiry(now, ttl),
+        usedAt: this.#tick(),
+      };
+      const [target, other] =
+        options.retention === "session"
+          ? [this.#session, persistent]
+          : [persistent, this.#session];
+      // Both are issued at once: that way, overlapping calls take effect in call order.
+      await Promise.all([other.remove(key), target.write(record, this.#limits())]);
+    });
+  }
+
+  async renew(key: string, { etag, ttl }: RenewOptions = {}): Promise<boolean> {
+    const lifetime = validTtl(ttl ?? this.#ttl);
+    return this.#run(async (persistent) => {
+      const now = Date.now();
+      const renewal = { now, expiresAt: expiry(now, lifetime), etag };
+      const renewed = await Promise.all([
+        this.#session.renew(key, renewal),
+        persistent.renew(key, renewal),
+      ]);
+      return renewed.includes(true);
+    });
+  }
+
+  delete(key: string): Promise<void> {
+    return this.#run(async (persistent) => {
+      await Promise.all([this.#session.remove(key), persistent.remove(key)]);
+    });
+  }
+
+  clear(): Promise<void> {
+    return this.#run(async (persistent) => {
+      await Promise.all([this.#session.clear(), persistent.clear()]);
+    });
+  }
+
+  keys(): Promise<string[]> {
+    return this.#run(async (persistent) => {
+      const now = Date.now();
+      const keys = await Promise.all([this.#session.keys(now), persistent.keys(now)]);
+      return [...new Set(keys.flat())].sort();
+    });
+  }
+
+  async size(): Promise<number> {
+    return (await this.keys()).length;
+  }
+
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.#closed = true;
+    await this.#session.close();
+    // A store that never opened has nothing to release.
+    const persistent = await this.#persistent?.catch(() => undefined);
+    await persistent?.close();
+  }
+
+  async #run<R>(operation: (persistent: Store) => Promise<R>): Promise<R> {
+    if (this.#closed) throw new DeviError("closed", "This devi instance is closed.");
+    try {
+      return await operation(await this.#open());
+    } catch (error) {
+      throw toDeviError(error);
+    }
+  }
+
+  #open(): Promise<Store> {
+    if (!this.#persistent) {
+      const opening = this.#openStore().then(async (store) => {
+        await store.prune(this.#limits());
+        return store;
+      });
+      opening.catch(() => {
+        this.#persistent = undefined;
+      });
+      this.#persistent = opening;
+    }
+    return this.#persistent;
+  }
+
+  #limits(): Limits {
+    return { now: Date.now(), maxEntries: this.#maxEntries };
+  }
+
+  /** Strictly increasing, so entries written within one millisecond still have an order. */
+  #tick(): number {
+    this.#lastTick = Math.max(Date.now(), this.#lastTick + 1);
+    return this.#lastTick;
+  }
+
+  #serialize(value: unknown): string | Uint8Array {
+    if (value instanceof Uint8Array) return new Uint8Array(value);
+    const text = this.#serializer.stringify(value);
+    if (typeof text !== "string") {
+      throw new TypeError(`devi can't store a value of type ${typeof value}.`);
+    }
+    return text;
+  }
+
+  #toEntry<T>(record: StoredRecord): DeviEntry<T> {
+    const { key, data, etag, updatedAt, expiresAt } = record;
+    const value = typeof data === "string" ? this.#serializer.parse(data) : data;
+    return {
+      key,
+      value: value as T,
+      etag: etag ?? undefined,
+      updatedAt,
+      expiresAt: expiresAt ?? undefined,
+    };
+  }
+}
+
+function expiry(now: number, ttl: number): number | null {
+  return ttl === Infinity ? null : now + ttl;
+}
+
+function validTtl(ttl: number): number {
+  if (!(ttl > 0)) throw new RangeError(`ttl must be more than 0 milliseconds, got ${ttl}.`);
+  return ttl;
+}
+
+function validMaxEntries(maxEntries: number): number {
+  if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+    throw new RangeError(`maxEntries must be a whole number of at least 1, got ${maxEntries}.`);
+  }
+  return maxEntries;
+}

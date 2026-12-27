@@ -1,3 +1,4 @@
 node_modules/
-usage/dist/
+dist/
+*.tgz
 reference/

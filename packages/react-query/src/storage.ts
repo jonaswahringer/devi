@@ -7,7 +7,7 @@
  * 
  */
 
-import type { DeviValue } from "@devi/core";
+import type { DeviValue } from "../../core/old/index";
 
 export type DeviQueryOptions<T> = {
   serialize?: (data: T) => string;

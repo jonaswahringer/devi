@@ -3,7 +3,7 @@
  *
  * Dev server: bun run usage → http://localhost:8080/vanilla
  */
-import { createDevi } from "@devi/core";
+import { createDevi } from "../../packages/core/old/index";
 
 const ops = createDevi("web");
 

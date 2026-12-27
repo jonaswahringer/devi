@@ -1,6 +1,6 @@
 "use client";
 
-import { createDevi, type DeviOps, type DeviWorkerType } from "@devi/core";
+import { createDevi, type DeviOps, type DeviWorkerType } from "../../core/old/index";
 import React, { createContext, useContext, useMemo } from "react";
 import { registerDeviOps } from "./context";
 

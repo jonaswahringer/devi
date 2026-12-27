@@ -1,4 +1,4 @@
-import type { DeviOps, DeviValue } from "@devi/core";
+import type { DeviOps, DeviValue } from "../../core/old/index";
 
 let registeredOps: DeviOps | null = null;
 

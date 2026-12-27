@@ -1,10 +1,30 @@
 {
   "name": "@devi/core",
-  "version": "0.0.0",
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
+  "version": "0.1.0",
+  "description": "On-device cache for local-first TypeScript apps: caching policy, ETag refresh and types",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonaswahringer/devi.git",
+    "directory": "packages/core"
   },
-  "files": ["src"],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT"
 }

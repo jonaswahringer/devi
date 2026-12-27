@@ -1,0 +1,205 @@
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import type { DeviOptions } from "@devi/core";
+import { createCache, type Store } from "@devi/core/internal";
+import { MemoryStore } from "../../packages/core/dist/memoryStore.js";
+
+const START = new Date("2026-01-01T00:00:00Z").getTime();
+
+beforeEach(() => void setSystemTime(START));
+afterEach(() => void setSystemTime());
+
+function createTestCache(options: DeviOptions = {}, store: Store = new MemoryStore()) {
+  return { devi: createCache({ ...options, openStore: async () => store }), store };
+}
+
+describe("values", () => {
+  test("returns JSON values, bytes and the details of the entry", async () => {
+    const { devi } = createTestCache();
+    await devi.set("user", { name: "Ada" }, { etag: '"1"', ttl: 1000 });
+    expect(await devi.get("user")).toEqual({
+      key: "user",
+      value: { name: "Ada" },
+      etag: '"1"',
+      updatedAt: START,
+      expiresAt: START + 1000,
+    });
+    await devi.set("bytes", new Uint8Array([1, 2]));
+    expect((await devi.get("bytes"))?.value).toEqual(new Uint8Array([1, 2]));
+    for (const value of [null, 0, "", false]) {
+      await devi.set("falsy", value);
+      expect(await devi.get("falsy")).toMatchObject({ value });
+    }
+  });
+
+  test("stores the value as it was at the time of the call", async () => {
+    const { devi } = createTestCache();
+    const user = { name: "Ada" };
+    const bytes = new Uint8Array([1]);
+    const writes = [devi.set("user", user), devi.set("bytes", bytes)];
+    user.name = "changed";
+    bytes[0] = 9;
+    await Promise.all(writes);
+    expect((await devi.get("user"))?.value).toEqual({ name: "Ada" });
+    expect((await devi.get("bytes"))?.value).toEqual(new Uint8Array([1]));
+  });
+
+  test("rejects values that JSON can't express", async () => {
+    const { devi } = createTestCache();
+    await expect(devi.set("a", undefined)).rejects.toThrow("undefined");
+    await expect(devi.set("a", () => {})).rejects.toThrow("function");
+  });
+
+  test("uses a custom serializer", async () => {
+    const serializer = {
+      stringify: (value: unknown) => String((value as Date).getTime()),
+      parse: (text: string) => new Date(Number(text)),
+    };
+    const { devi } = createTestCache({ serializer });
+    await devi.set("date", new Date(5));
+    expect((await devi.get("date"))?.value).toEqual(new Date(5));
+  });
+});
+
+describe("lifetime", () => {
+  test("an entry is gone once its ttl is over", async () => {
+    const { devi } = createTestCache({ ttl: 1000 });
+    await devi.set("default", 1);
+    await devi.set("longer", 1, { ttl: 5000 });
+    await devi.set("forever", 1, { ttl: Infinity });
+    setSystemTime(START + 999);
+    expect(await devi.size()).toBe(3);
+    setSystemTime(START + 1000);
+    expect(await devi.get("default")).toBeUndefined();
+    expect(await devi.keys()).toEqual(["forever", "longer"]);
+  });
+
+  test("renew restarts the lifetime and counts as an update", async () => {
+    const { devi } = createTestCache({ ttl: 1000 });
+    await devi.set("a", 1, { etag: '"1"' });
+    setSystemTime(START + 600);
+    expect(await devi.renew("a", { etag: '"other"' })).toBe(false);
+    expect(await devi.renew("a", { etag: '"1"' })).toBe(true);
+    setSystemTime(START + 1500);
+    expect(await devi.get("a")).toMatchObject({ value: 1, updatedAt: START + 600 });
+    setSystemTime(START + 1600);
+    expect(await devi.renew("a")).toBe(false);
+  });
+
+  test("expired entries are deleted when the cache opens", async () => {
+    const store = new MemoryStore();
+    await createTestCache({ ttl: 1000 }, store).devi.set("old", 1);
+    setSystemTime(START + 1000);
+    await createTestCache({}, store).devi.size();
+    expect(await store.read("old")).toBeUndefined();
+  });
+
+  test("rejects invalid options", async () => {
+    for (const ttl of [0, -1, NaN]) {
+      expect(() => createTestCache({ ttl })).toThrow(RangeError);
+      await expect(createTestCache().devi.set("a", 1, { ttl })).rejects.toThrow(RangeError);
+    }
+    for (const maxEntries of [0, 1.5, NaN]) {
+      expect(() => createTestCache({ maxEntries })).toThrow(RangeError);
+    }
+  });
+});
+
+describe("retention", () => {
+  test("session entries never reach the persistent store", async () => {
+    const { devi, store } = createTestCache();
+    await devi.set("secret", 1, { retention: "session" });
+    await devi.set("normal", 1);
+    expect(await store.keys(START)).toEqual(["normal"]);
+    expect(await devi.keys()).toEqual(["normal", "secret"]);
+    expect((await devi.get("secret"))?.value).toBe(1);
+    expect(await createTestCache({}, store).devi.keys()).toEqual(["normal"]);
+  });
+
+  test("a key is in one place only, and the last call wins", async () => {
+    const { devi, store } = createTestCache();
+    await Promise.all([
+      devi.set("a", "disk"),
+      devi.set("a", "memory", { retention: "session" }),
+      devi.set("b", "memory", { retention: "session" }),
+      devi.set("b", "disk"),
+    ]);
+    expect((await devi.get("a"))?.value).toBe("memory");
+    expect((await devi.get("b"))?.value).toBe("disk");
+    expect(await store.keys(START)).toEqual(["b"]);
+    expect(await devi.size()).toBe(2);
+  });
+
+  test("delete, clear and renew cover both places", async () => {
+    const { devi } = createTestCache();
+    const fill = () =>
+      Promise.all([devi.set("disk", 1), devi.set("memory", 1, { retention: "session" })]);
+    await fill();
+    expect(await devi.renew("memory")).toBe(true);
+    await devi.delete("disk");
+    await devi.delete("memory");
+    expect(await devi.size()).toBe(0);
+    await fill();
+    await devi.clear();
+    expect(await devi.size()).toBe(0);
+  });
+
+  test("the least recently used entries go first, also within one millisecond", async () => {
+    const { devi } = createTestCache({ maxEntries: 2 });
+    await devi.set("z", 1);
+    await devi.set("y", 1);
+    await devi.set("x", 1);
+    expect(await devi.keys()).toEqual(["x", "y"]);
+    setSystemTime(START + 120_000);
+    await devi.get("y");
+    await devi.set("w", 1);
+    expect(await devi.keys()).toEqual(["w", "y"]);
+  });
+});
+
+describe("opening and closing", () => {
+  test("opens once, on first use", async () => {
+    let opened = 0;
+    const devi = createCache({
+      openStore: async () => {
+        opened += 1;
+        return new MemoryStore();
+      },
+    });
+    expect(opened).toBe(0);
+    await Promise.all([devi.get("a"), devi.set("a", 1), devi.keys()]);
+    expect(opened).toBe(1);
+  });
+
+  test("tries again after opening failed", async () => {
+    let attempts = 0;
+    const devi = createCache({
+      openStore: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("locked");
+        return new MemoryStore();
+      },
+    });
+    await expect(devi.get("a")).rejects.toMatchObject({ name: "DeviError", code: "storage" });
+    await Bun.sleep(1);
+    await devi.set("a", 1);
+    expect(attempts).toBe(2);
+  });
+
+  test("rejects calls after close", async () => {
+    const { devi } = createTestCache();
+    await devi.set("a", 1);
+    await devi.close();
+    await devi.close();
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "closed" });
+  });
+
+  test("names a full disk", async () => {
+    class FullStore extends MemoryStore {
+      override async write(): Promise<void> {
+        throw new DOMException("No space", "QuotaExceededError");
+      }
+    }
+    const { devi } = createTestCache({}, new FullStore());
+    await expect(devi.set("a", 1)).rejects.toMatchObject({ code: "quota" });
+  });
+});
