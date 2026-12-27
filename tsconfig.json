@@ -14,5 +14,5 @@
     "noEmit": true,
     "types": ["bun"]
   },
-  "include": ["packages/core/src", "scripts", "tests"]
+  "include": ["packages/core/src", "packages/web/src", "scripts", "tests"]
 }

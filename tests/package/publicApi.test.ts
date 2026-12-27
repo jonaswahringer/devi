@@ -28,4 +28,5 @@ describe("the README covers every public name", () => {
 test("files behind the public entry points can't be imported", async () => {
   const load = (specifier: string) => import(specifier);
   await expect(load("@devi/core/dist/cache.js")).rejects.toThrow();
+  await expect(load("@devi/web/dist/indexedDbStore.js")).rejects.toThrow();
 });

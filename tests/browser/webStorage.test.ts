@@ -1,0 +1,218 @@
+/** The web storage in a real Chromium: real IndexedDB, real workers, real reloads and tabs. */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Browser, BrowserContext, Page } from "playwright-core";
+import { launchChromium } from "../support/chromium.ts";
+import { storeContract } from "../support/storeContract.ts";
+import { serveTestSite, type TestSiteOptions } from "../support/testSite.ts";
+
+type WebPackage = typeof import("@devi/web");
+type Devi = ReturnType<WebPackage["createDevi"]>;
+declare global {
+  var devi: Devi;
+}
+
+let browser: Browser;
+let context: BrowserContext;
+const sites: Bun.Server<undefined>[] = [];
+
+beforeAll(async () => {
+  browser = await launchChromium();
+});
+beforeEach(async () => {
+  context = await browser.newContext();
+});
+afterEach(async () => {
+  await context.close();
+  for (const site of sites.splice(0)) site.stop(true);
+});
+afterAll(() => browser.close());
+
+function startSite(options?: TestSiteOptions): string {
+  const site = serveTestSite(options);
+  sites.push(site);
+  return site.url.href;
+}
+
+/** Open a tab with `devi` as a global. */
+async function openTab(url: string, options = {}): Promise<Page> {
+  const page = await context.newPage();
+  await page.goto(url);
+  await startDevi(page, options);
+  return page;
+}
+
+async function startDevi(page: Page, options = {}): Promise<void> {
+  await page.evaluate(async (options) => {
+    const { createDevi } = (await import("@devi/web")) as WebPackage;
+    globalThis.devi = createDevi(options);
+  }, options);
+}
+
+describe("store contract", () => {
+  for (const kind of ["in the page", "in a worker"] as const) {
+    describe(kind, () => {
+      for (const name of Object.keys(storeContract)) {
+        test(name, async () => {
+          const page = await context.newPage();
+          await page.goto(startSite());
+          await page.evaluate(
+            async ({ kind, name }) => {
+              const load = (file: string) => import(file);
+              const { storeContract } = await load("/tests/support/storeContract.ts");
+              const { IndexedDbStore } = await load("/packages/web/dist/indexedDbStore.js");
+              const { WorkerStore } = await load("/packages/web/dist/workerStore.js");
+              const startWorker = () =>
+                new Worker("/packages/web/dist/worker.js", { type: "module" });
+              const store = await (kind === "in the page"
+                ? IndexedDbStore.open("contract")
+                : WorkerStore.open(startWorker(), "contract", 3000));
+              await storeContract[name](store);
+            },
+            { kind, name },
+          );
+        });
+      }
+    });
+  }
+});
+
+describe("reloads and tabs", () => {
+  test("persistent entries survive a reload, session entries don't", async () => {
+    const page = await openTab(startSite());
+    await page.evaluate(async () => {
+      await devi.set("disk", { n: 1 }, { etag: '"1"' });
+      await devi.set("bytes", new Uint8Array([1, 2, 3]));
+      await devi.set("memory", 1, { retention: "session" });
+    });
+    await page.reload();
+    await startDevi(page);
+    const result = await page.evaluate(async () => ({
+      keys: await devi.keys(),
+      disk: await devi.get("disk"),
+      bytes: Array.from((await devi.get<Uint8Array>("bytes"))!.value),
+    }));
+    expect(result.keys).toEqual(["bytes", "disk"]);
+    expect(result.disk).toMatchObject({ value: { n: 1 }, etag: '"1"' });
+    expect(result.bytes).toEqual([1, 2, 3]);
+  });
+
+  test("two tabs share entries and the size limit while both write", async () => {
+    const url = startSite();
+    const tabs = await Promise.all([1, 2].map(() => openTab(url, { maxEntries: 30 })));
+    await Promise.all(
+      tabs.map((tab, tabIndex) =>
+        tab.evaluate(async (tabIndex) => {
+          const writes = Array.from({ length: 50 }, (_, i) => devi.set(`${tabIndex}:${i}`, i));
+          await Promise.all([...writes, devi.set("shared", { tabIndex }, { etag: `"${tabIndex}"` })]);
+        }, tabIndex),
+      ),
+    );
+    const [first, second] = await Promise.all(
+      tabs.map((tab) =>
+        tab.evaluate(async () => ({ keys: await devi.keys(), shared: await devi.get("shared") })),
+      ),
+    );
+    expect(first!.keys).toHaveLength(30);
+    expect(second).toEqual(first!);
+    // Value and ETag always come from the same write.
+    const { tabIndex } = first!.shared!.value as { tabIndex: number };
+    expect(first!.shared!.etag).toBe(`"${tabIndex}"`);
+  });
+
+  test("names keep databases apart", async () => {
+    const url = startSite();
+    const a = await openTab(url, { name: "a" });
+    const b = await openTab(url, { name: "b" });
+    await a.evaluate(() => devi.set("key", 1));
+    expect(await b.evaluate(() => devi.keys())).toEqual([]);
+  });
+
+  test("deleting the database is not blocked, and the cache starts over", async () => {
+    const page = await openTab(startSite());
+    const keys = await page.evaluate(async () => {
+      await devi.set("a", 1);
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase("devi/default");
+        request.onsuccess = () => resolve();
+        request.onblocked = () => reject(new Error("blocked"));
+      });
+      const afterDelete = await devi.keys();
+      await devi.set("b", 1);
+      return [afterDelete, await devi.keys()];
+    });
+    expect(keys).toEqual([[], ["b"]]);
+  });
+});
+
+describe("worker", () => {
+  const environments: Record<string, { site: TestSiteOptions; usesWorker: boolean }> = {
+    "is used by default": { site: {}, usesWorker: true },
+    "is replaced by the page if its file is missing": {
+      site: { serveWorker: false },
+      usesWorker: false,
+    },
+    "is replaced by the page if the security policy forbids it": {
+      site: { contentSecurityPolicy: "worker-src 'none'" },
+      usesWorker: false,
+    },
+  };
+
+  for (const [name, { site, usesWorker }] of Object.entries(environments)) {
+    test(name, async () => {
+      const page = await openTab(startSite(site));
+      const value = await page.evaluate(async () => {
+        await devi.set("a", 1);
+        return (await devi.get("a"))?.value;
+      });
+      expect(value).toBe(1);
+      expect(page.workers()).toHaveLength(usesWorker ? 1 : 0);
+    });
+  }
+
+  test("keeps the page responsive while large values are written", async () => {
+    const page = await openTab(startSite());
+    const longestPause = await page.evaluate(async () => {
+      const values = Array.from({ length: 10 }, () => new Uint8Array(5_000_000));
+      await devi.set("warm-up", 1);
+      let last = performance.now();
+      let longest = 0;
+      const timer = setInterval(() => {
+        longest = Math.max(longest, performance.now() - last);
+        last = performance.now();
+      }, 1);
+      for (const [i, value] of values.entries()) await devi.set(`large:${i}`, value);
+      clearInterval(timer);
+      return longest;
+    });
+    // Each value is copied in the page; everything else happens in the worker.
+    expect(longestPause).toBeLessThan(200);
+  });
+
+  test("close ends the worker", async () => {
+    const page = await openTab(startSite());
+    await page.evaluate(() => devi.set("a", 1));
+    const closed = page.workers()[0]!.waitForEvent("close");
+    await page.evaluate(() => devi.close());
+    await closed;
+  });
+});
+
+test("a write that fails halfway leaves the old entry in place", async () => {
+  // Chromium has no working switch for a full disk, so the error is raised by hand.
+  const page = await openTab(startSite({ serveWorker: false }));
+  const result = await page.evaluate(async () => {
+    await devi.set("a", "old");
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      put.apply(this, args);
+      throw new DOMException("No space", "QuotaExceededError");
+    };
+    const error = await devi.set("a", "new").then(
+      () => undefined,
+      ({ name, code }) => ({ name, code }),
+    );
+    IDBObjectStore.prototype.put = put;
+    return { error, value: (await devi.get("a"))?.value };
+  });
+  expect(result).toEqual({ error: { name: "DeviError", code: "quota" }, value: "old" });
+});
