@@ -1,57 +1,83 @@
 "use client";
 
+import { type Fetcher, refresh, type Retention } from "@devi/core";
+import { useDevi } from "@devi/react";
 import {
-  useQuery,
+  hashKey,
   type QueryKey,
+  useQuery,
+  useQueryClient,
   type UseQueryOptions,
+  type UseQueryResult,
 } from "@tanstack/react-query";
-import { deviQueryFn, read } from "./queryFn";
-import type {
-  DeviFetchContext,
-  DeviFetchResult,
-  DeviQueryOptions,
-} from "./storage";
+import { useEffect, useState } from "react";
+import { hasData, seedQuery } from "./seedQuery.ts";
 
-/** Matches TanStack Query's internal guard — query data must not be a function. */
-type NonFunctionGuard<T> = T extends Function ? never : T;
-
-type LocalFirstQueryOptions<T extends NonFunctionGuard<unknown>> =
-  DeviQueryOptions<T> &
-    Omit<
-      UseQueryOptions<T, Error, T, QueryKey>,
-      "queryKey" | "queryFn" | "placeholderData"
-    >;
+export interface LocalFirstQueryOptions<TQueryFnData, TData = TQueryFnData>
+  extends Omit<
+    UseQueryOptions<TQueryFnData, Error, TData, QueryKey>,
+    "queryFn" | "enabled" | "initialData" | "initialDataUpdatedAt" | "persister"
+  > {
+  /**
+   * Loads the current value. Return the value itself, or use `etagFetch` from `@devi/core`
+   * to let the server answer 304 if nothing changed.
+   */
+  queryFn: Fetcher<TQueryFnData>;
+  /** `false` stops the request. A cached value is shown anyway. */
+  enabled?: boolean;
+  /** Key of the entry in devi. Default: derived from `queryKey`. */
+  cacheKey?: string;
+  /** Lifetime of the entry in milliseconds. Default: the `ttl` of the devi instance. */
+  ttl?: number;
+  /** Default: `persistent`. */
+  retention?: Retention;
+}
 
 /**
- * Local-first `useQuery` — seeds from devi, fetches in the background,
- * and write-throughs fresh data via {@link deviQueryFn}.
+ * `useQuery` that shows the cached value first and then loads the current one.
+ *
+ * Reading the cache comes before the request, because the request needs the ETag.
+ * The result is the normal `useQuery` result: `isFetching` is `true` while a cached
+ * value is being refreshed.
  */
-export function useLocalFirstQuery<T extends NonFunctionGuard<unknown>>(
-  key: string,
-  queryKey: QueryKey,
-  fetcher: (ctx: DeviFetchContext<T>) => Promise<DeviFetchResult<T>>,
-  options?: LocalFirstQueryOptions<T>,
-) {
-  const { serialize, deserialize, ttl, staleTime, ...queryOptions } =
-    options ?? {};
-  const storageOptions = { serialize, deserialize, ttl };
-
-  const seed = useQuery<T | undefined>({
-    queryKey: ["__devi__", key],
-    queryFn: () => read<T>(key, storageOptions),
-    staleTime: Infinity,
-  });
-
-  const seedValue = seed.data;
+export function useLocalFirstQuery<TQueryFnData, TData = TQueryFnData>(
+  options: LocalFirstQueryOptions<TQueryFnData, TData>,
+): UseQueryResult<TData, Error> {
+  const {
+    queryFn,
+    enabled = true,
+    cacheKey = hashKey(options.queryKey),
+    ttl,
+    retention,
+    ...queryOptions
+  } = options;
+  const devi = useDevi();
+  const isSeeded = useSeededQuery(options.queryKey, cacheKey);
 
   return useQuery({
     ...queryOptions,
-    ...(seedValue !== undefined
-      ? { placeholderData: seedValue as NonFunctionGuard<T> }
-      : {}),
-    queryKey,
-    enabled: (queryOptions.enabled ?? true) && !seed.isLoading,
-    queryFn: deviQueryFn(key, fetcher, storageOptions),
-    staleTime: staleTime ?? 30_000,
+    enabled: enabled && isSeeded,
+    queryFn: ({ signal }) => refresh(devi, cacheKey, queryFn, { signal, ttl, retention }),
   });
+}
+
+/** Seeds the query from devi. Returns whether that is done, with or without a cached value. */
+function useSeededQuery(queryKey: QueryKey, cacheKey: string): boolean {
+  const devi = useDevi();
+  const queryClient = useQueryClient();
+  const queryHash = hashKey(queryKey);
+  const [seededHash, setSeededHash] = useState<string>();
+
+  useEffect(() => {
+    let isCurrent = true;
+    void seedQuery(queryClient, devi, queryKey, cacheKey).then(() => {
+      if (isCurrent) setSeededHash(queryHash);
+    });
+    return () => {
+      isCurrent = false;
+    };
+    // `queryHash` stands for `queryKey`, which is a new array on every render.
+  }, [queryClient, devi, queryHash, cacheKey]);
+
+  return seededHash === queryHash || hasData(queryClient, queryKey);
 }

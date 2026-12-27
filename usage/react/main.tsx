@@ -1,47 +1,39 @@
-/**
- * @devi/react — DeviProvider + context helpers.
- *
- * Dev server: bun run usage → http://localhost:8080/react
- */
-import { DeviProvider, get, set, useDevi } from "@devi/react";
+/** With React: an instance from `DeviProvider`, and a note that survives a reload. */
+import { DeviProvider, useDevi } from "@devi/react";
+import { createDevi } from "@devi/web";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-function CachePanel() {
-  const ops = useDevi();
-  const [value, setValue] = useState<string>("(loading…)");
+const devi = createDevi({ name: "usage" });
+
+function Note() {
+  const devi = useDevi();
+  const [note, setNote] = useState<string>();
 
   useEffect(() => {
-    void (async () => {
-      await set("demo:key", {
-        key: "demo:key",
-        value: JSON.stringify({ updatedAt: Date.now() }),
-        lastAccessed: Date.now(),
-        metadata: {},
-      });
+    void devi.get<string>("note").then((entry) => setNote(entry?.value ?? ""));
+  }, [devi]);
 
-      const entry = await get("demo:key");
-      setValue(entry?.value ? String(entry.value) : "(empty)");
-      console.log("[@devi/react] ops instance", ops);
-    })();
-  }, [ops]);
+  function save(text: string) {
+    setNote(text);
+    void devi.set("note", text);
+  }
 
+  if (note === undefined) return null;
   return (
-    <section>
-      <h2>Context helpers</h2>
-      <p>
-        Value from <code>get("demo:key")</code>: {value}
-      </p>
-    </section>
+    <label>
+      Note <input value={note} onChange={(event) => save(event.target.value)} />
+    </label>
   );
 }
 
-function App() {
-  return (
-    <DeviProvider>
-      <CachePanel />
-    </DeviProvider>
-  );
-}
-
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <DeviProvider devi={devi}>
+    <main style={{ fontFamily: "system-ui", padding: "1.5rem" }}>
+      <p><a href="/">← all examples</a></p>
+      <h1>@devi/react</h1>
+      <p>Type something and reload the page.</p>
+      <Note />
+    </main>
+  </DeviProvider>,
+);

@@ -11,8 +11,8 @@
     "test": "bun test",
     "test:unit": "bun test tests/unit tests/package",
     "test:browser": "bun test tests/browser",
-    "usage": "vite --config usage/vite.config.ts",
-    "usage:bun": "bun usage/server.ts"
+    "usage": "bun run build && vite --config usage/vite.config.ts",
+    "usage:bun": "bun run build && bun usage/server.ts"
   },
   "devDependencies": {
     "@tanstack/react-query": "5.108.7",
@@ -28,7 +28,7 @@
     "vite": "8.4.4",
     "@devi/core": "0.1.0",
     "@devi/web": "0.1.0",
-    "@devi/react": "workspace:*",
-    "@devi/react-query": "workspace:*"
+    "@devi/react": "0.1.0",
+    "@devi/react-query": "0.1.0"
   }
 }

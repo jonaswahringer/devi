@@ -1,8 +1,2 @@
-export { deviQueryFn, deviQueryFnSimple, fetchWithEtag, read } from "./queryFn";
-export type {
-  DeviFetchContext,
-  DeviFetchResult,
-  DeviQueryOptions
-} from "./storage";
-export { useLocalFirstQuery } from "./useLocalFirstQuery";
-
+export { useLocalFirstQuery } from "./useLocalFirstQuery.ts";
+export type { LocalFirstQueryOptions } from "./useLocalFirstQuery.ts";

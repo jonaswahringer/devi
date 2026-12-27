@@ -1,14 +1,30 @@
 {
   "name": "@devi/react",
-  "version": "0.0.0",
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
+  "version": "0.1.0",
+  "description": "React provider and hook for devi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonaswahringer/devi.git",
+    "directory": "packages/react"
   },
-  "files": ["src"],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "dependencies": {
-    "@devi/core": "workspace:*"
+    "@devi/core": "0.1.0"
   },
   "peerDependencies": {
     "react": ">=18"
