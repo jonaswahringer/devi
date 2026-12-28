@@ -1,11 +1,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(root, "..");
 
-const pages = ["vanilla"];
+const pages = ["vanilla", "react", "react-query"];
 
 /** Redirect /vanilla to /vanilla/, where the relative script paths of the page work. */
 function trailingSlash(): Plugin {
@@ -24,19 +25,21 @@ function trailingSlash(): Plugin {
 export default defineConfig({
   root,
   appType: "mpa",
-  plugins: [trailingSlash()],
+  plugins: [react(), trailingSlash()],
   server: {
     port: 8080,
     fs: { allow: [repoRoot] },
   },
   optimizeDeps: {
-    exclude: ["@devi-cache/core", "@devi-cache/web"],
+    exclude: ["@devi-cache/core", "@devi-cache/web", "@devi-cache/react", "@devi-cache/react-query"],
   },
   build: {
     rollupOptions: {
       input: {
         main: path.resolve(root, "index.html"),
         vanilla: path.resolve(root, "vanilla/index.html"),
+        react: path.resolve(root, "react/index.html"),
+        reactQuery: path.resolve(root, "react-query/index.html"),
       },
     },
   },
