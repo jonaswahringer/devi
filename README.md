@@ -13,6 +13,7 @@
 | Package | Install when |
 |---------|----------------|
 | [`@devi-cache/core`](./packages/core) | Always. Cache interface, lifetimes, ETag refresh. No dependencies |
+| [`@devi-cache/web`](./packages/web) | Your app runs in a browser |
 
 Each README has the setup and the complete API of its package.
 
@@ -72,11 +73,14 @@ You need [Bun](https://bun.sh).
 
 ```bash
 bun install
+bunx playwright-core install chromium-headless-shell  # once, for the browser tests
 bun test                                              # builds the packages first
+bun run usage                                         # small examples on http://localhost:8080
 ```
 
 | Command | What it does |
 |---------|--------------|
+| `bun run test:unit`, `bun run test:browser` | One part of the tests |
 | `bun run typecheck` | Checks the types of everything, tests included |
 
 ### How it fits together

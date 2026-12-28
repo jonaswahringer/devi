@@ -5,6 +5,7 @@
 export { createCache } from "./cache.ts";
 export type { CacheConfig } from "./cache.ts";
 export { DeviError, StoreLostError, toDeviError } from "./errors.ts";
+export { GroupedWrites } from "./groupedWrites.ts";
 export { getMatching } from "./schema.ts";
 export { isExpired, isLater, isOutdated, REMOVAL_LIFETIME_MS, removalId } from "./store.ts";
 export type { Limits, Renewal, Store, StoredRecord } from "./store.ts";
