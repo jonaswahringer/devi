@@ -48,10 +48,22 @@ Above 1 MB, devi warns in the console during development. The total size of the 
 | `ttl` | `Infinity` | Default lifetime in milliseconds (`TtlOptions`) |
 | `maxEntries` | `1000` | Beyond this, the least recently used entries are removed |
 | `maxSize` | `50_000_000` | The same for the size in bytes (50 MB). Approximate: a character of text counts as one byte. A single value that is larger is refused with the code `quota` |
+| `version` | `1` | Version of your data, a whole number. Raise it when stored values change their shape or meaning: devi ignores entries of any other version and removes them on the next start |
 | `serializer` | `JSON` | A `DeviSerializer` with `stringify` and `parse`, such as `superjson` |
 | `onCacheError` | `console.warn` | Called when the cache failed and the app went on without it, see [Errors](#errors) |
 
 Everything is stored on disk, and devi does not encrypt. Keep secrets out of it.
+
+### Throw away stored values
+
+| What | How |
+|------|-----|
+| Everything, with a new release of your app | Raise `version`. Do so when the shape or the meaning of your values changes |
+| One kind of value, with a new release | Change its key, for example `countries:v2` |
+| One entry, or all of them, while the app runs | `devi.delete(key)`, `devi.clear()` |
+
+A tab that is already open changes over once it is reloaded. Don't raise `version` with every release:
+all users would start with an empty cache, and `refresh` replaces outdated values anyway.
 
 ## Refresh with ETags
 
@@ -73,7 +85,12 @@ show(await refresh(devi, "feed", etagFetch<Feed>("/api/feed"))); // then current
 | 304 | keeps the value and restarts its lifetime, also if it expired during the request | resolves to the cached value |
 | anything else | stays as it is | throws a `DeviHttpError` with `status` and `response` |
 
-- `RefreshOptions`: `ttl`, `signal`, `onCacheError`.
+- `RefreshOptions`: `ttl`, `signal`, `schema`, `onCacheError`.
+- `schema` (`Schema`) says what the value looks like, with Zod, Valibot or any other library that follows
+  [Standard Schema](https://standardschema.dev). A stored value that does not fit, for example after an
+  app update, counts as missing. It has to describe the value after JSON, where a `Date` is text, and
+  must not contain asynchronous checks.
+  `devi.get` does not check anything.
 - After `signal` is aborted, no write starts. One that has already started may still finish.
 - An outdated answer is returned, but not stored: if the entry was deleted, cleared or set by a later
   request while this one was running, that stays. This also holds between tabs.

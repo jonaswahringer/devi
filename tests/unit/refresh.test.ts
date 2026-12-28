@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type Devi, type DeviError, etagFetch, fresh, notModified, refresh } from "@devi-cache/core";
 import { createCache } from "@devi-cache/core/internal";
+import { z } from "zod";
 import { MemoryStore } from "../support/memoryStore.ts";
 
 let devi: Devi;
@@ -159,11 +160,77 @@ describe("refresh", () => {
   test("replaces an entry that can't be read any more", async () => {
     const store = new MemoryStore();
     const limits = { now: 0, maxEntries: 10, maxSize: 1_000_000 };
-    const damaged = { key: "a", data: "{", etag: '"1"', updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0, size: 1 };
+    const damaged = { key: "a", data: "{", etag: '"1"', updatedAt: 0, expiresAt: null, usedAt: 0, startedAt: 0, version: 1, size: 1 };
     await store.write(damaged, limits);
     const cache = createCache({ openStore: async () => store });
     await refresh(cache, "a", async ({ etag }) => etag ?? "no etag", { onCacheError() {} });
     expect((await cache.get("a"))?.value).toBe("no etag");
+  });
+});
+
+describe("refresh with a schema", () => {
+  const User = z.object({ name: z.string() });
+
+  test("uses a stored value that fits, and treats any other as missing", async () => {
+    await devi.set("a", { name: "Ada" }, { etag: '"1"' });
+    await refresh(devi, "a", async ({ cached }) => (expect(cached).toEqual({ name: "Ada" }), notModified()), {
+      schema: User,
+    });
+    await devi.set("a", { fullName: "Ada" }, { etag: '"1"' });
+    const value = await refresh(
+      devi,
+      "a",
+      async ({ cached, etag }) => {
+        expect([cached, etag]).toEqual([undefined, undefined]);
+        return { name: "Ada" };
+      },
+      { schema: User },
+    );
+    expect(value).toEqual({ name: "Ada" });
+    expect((await devi.get("a"))?.value).toEqual({ name: "Ada" });
+  });
+
+  test("uses the stored value as the schema returns it", async () => {
+    await devi.set("a", { age: "42" }, { etag: '"1"' });
+    const schema = z.object({ age: z.coerce.number(), role: z.string().default("reader") });
+    const expected = { age: 42, role: "reader" };
+    const value = await refresh(devi, "a", async ({ cached }) => (expect(cached).toEqual(expected), notModified()), {
+      schema,
+    });
+    expect(value).toEqual(expected);
+  });
+
+  test("goes on without the cache if the schema throws", async () => {
+    await devi.set("a", 1);
+    const schema = z.number().refine(() => {
+      throw new Error("mistake in the schema");
+    });
+    const errors: DeviError[] = [];
+    const onCacheError = (error: DeviError) => void errors.push(error);
+    expect(await refresh(devi, "a", async () => 2, { schema, onCacheError })).toBe(2);
+    expect(errors[0]?.message).toContain("a check that throws");
+  });
+
+  test("goes on without the cache if the schema has an asynchronous check", async () => {
+    await devi.set("a", 1);
+    const schema = z.number().refine(() => new Promise<boolean>(() => {}));
+    const errors: DeviError[] = [];
+    const onCacheError = (error: DeviError) => void errors.push(error);
+    expect(await refresh(devi, "a", async () => 2, { schema, onCacheError })).toBe(2);
+    expect(errors[0]?.message).toContain("asynchronous checks");
+  });
+
+  test("warns once if a value does not fit any more after JSON", async () => {
+    const warnings = spyOn(console, "warn").mockImplementation(() => {});
+    const schema = z.object({ at: z.date() });
+    for (let i = 0; i < 2; i++) {
+      await refresh(devi, "with a date", async () => ({ at: new Date() }), { schema });
+    }
+    await refresh(devi, "a", async () => ({ name: "Ada" }), { schema: User });
+    expect(warnings.mock.calls.map(([text]) => text)).toEqual([
+      expect.stringContaining('"with a date" does not fit its schema'),
+    ]);
+    warnings.mockRestore();
   });
 });
 

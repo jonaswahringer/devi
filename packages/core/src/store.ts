@@ -11,6 +11,8 @@ export interface StoredRecord {
   usedAt: number;
   /** When the request that led to this value started, or when it was written without one. */
   startedAt: number;
+  /** Version of the app's data that this value belongs to. Other versions count as missing. */
+  version: number;
   /** What the entry counts towards `maxSize`. */
   size: number;
 }
@@ -25,6 +27,7 @@ export interface Renewal {
   now: number;
   expiresAt: number | null;
   usedAt: number;
+  version: number;
   /** Skip the renewal if the entry had already expired at this time, or was written by a later request. */
   startedAt: number;
   /** Skip the renewal if the stored ETag differs. */
@@ -37,7 +40,7 @@ export interface Renewal {
  * Calls take effect in the order they were made, and each call is atomic.
  */
 export interface Store {
-  /** Returns expired records, too. The caller owns the record, including its bytes. */
+  /** Returns expired records and those of other versions, too. The caller owns the record, including its bytes. */
   read(key: string): Promise<StoredRecord | undefined>;
   /**
    * Write a record, then remove expired records and those beyond the limits. Writes that overlap may do
@@ -58,14 +61,14 @@ export interface Store {
    */
   remove(key: string, removedAt: number, now: number): Promise<void>;
   /**
-   * Called after opening. Remove expired records, then the least recently used ones beyond the
-   * limits.
+   * Called after opening. Remove records of other versions and expired ones, then the least
+   * recently used ones beyond the limits.
    */
-  cleanUp(limits: Limits): Promise<void>;
+  cleanUp(limits: Limits, version: number): Promise<void>;
   /** Like `remove`, for all records. */
   clear(removedAt: number, now: number): Promise<void>;
-  /** Keys of all records that have not expired. */
-  keys(now: number): Promise<string[]>;
+  /** Keys of all records of this version that have not expired. */
+  keys(now: number, version: number): Promise<string[]>;
   close(): Promise<void>;
 }
 

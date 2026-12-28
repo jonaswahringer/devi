@@ -250,6 +250,39 @@ describe("limits", () => {
   });
 });
 
+describe("versions", () => {
+  test("never returns entries of another version, and removes them when it opens", async () => {
+    const store = new MemoryStore();
+    const first = createTestCache({ version: 1 }, store).devi;
+    await first.set("a", "old shape", { etag: '"1"' });
+    const second = createTestCache({ version: 2 }, store).devi;
+    expect(await second.get("a")).toBeUndefined();
+    expect(await store.read("a")).toBeUndefined();
+    // A tab with the old app is still open and goes on writing.
+    await first.set("a", "old shape", { etag: '"1"' });
+    expect(await second.get("a")).toBeUndefined();
+    expect(await second.renew("a")).toBe(false);
+    expect(await second.keys()).toEqual([]);
+    await second.set("a", "new shape");
+    expect((await second.get("a"))?.value).toBe("new shape");
+    expect(await first.get("a")).toBeUndefined();
+  });
+
+  test("deleting works across versions", async () => {
+    const store = new MemoryStore();
+    const [first, second] = [1, 2].map((version) => createTestCache({ version }, store).devi);
+    await second!.keys();
+    await first!.set("a", "private");
+    await second!.delete("a");
+    expect(await store.read("a")).toBeUndefined();
+  });
+
+  test("rejects versions that make no sense", () => {
+    for (const version of [1.5, NaN]) expect(() => createTestCache({ version })).toThrow(RangeError);
+    createTestCache({ version: 0 });
+  });
+});
+
 describe("lifetime", () => {
   test("an entry is gone once its ttl is over", async () => {
     const { devi } = createTestCache({ ttl: 1000 });
