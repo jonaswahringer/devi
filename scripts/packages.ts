@@ -5,7 +5,7 @@ export const repoRoot = path.resolve(import.meta.dirname, "..");
 /** Every published package, in groups that build at the same time. A group needs the ones before it. */
 export const buildOrder = [
   ["core"],
-  ["web", "react"],
+  ["web", "mobile", "react"],
   ["react-query"],
 ] as const;
 

@@ -10,6 +10,7 @@ First version that stores anything. Before, reads and writes did nothing.
 
 - `@devi-cache/web`: storage in IndexedDB, in a worker, shared between tabs. The worker is part of the package,
   so there is no file to serve. A Content Security Policy has to allow it with `worker-src blob:`.
+- `@devi-cache/mobile`: storage in SQLite for Expo apps, without web code.
 - Lifetimes (`ttl`).
 - Limits for the number of entries (`maxEntries`, 1000) and their size (`maxSize`, 50 MB). The least
   recently used entries go first.

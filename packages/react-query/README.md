@@ -7,6 +7,8 @@ with [TanStack Query](https://tanstack.com/query).
 npm install @devi-cache/core @devi-cache/web @devi-cache/react @devi-cache/react-query @tanstack/react-query
 ```
 
+In Expo apps, install `@devi-cache/mobile` instead of `@devi-cache/web`.
+
 ## Use
 
 Put `DeviProvider` next to your `QueryClientProvider`, then use `useLocalFirstQuery` like `useQuery`:
