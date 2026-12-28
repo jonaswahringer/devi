@@ -11,6 +11,7 @@ import { warnInDevelopment } from "./development.ts";
 import { DeviError, StoreLostError, toDeviError } from "./errors.ts";
 import { ProblemReporter } from "./problemReporter.ts";
 import { isExpired, type Limits, type Store, type StoredRecord } from "./store.ts";
+import { timestamp } from "./timestamp.ts";
 
 const DEFAULT_MAX_ENTRIES = 1000;
 const DEFAULT_MAX_SIZE = 50_000_000;
@@ -91,6 +92,8 @@ class Cache implements Devi {
     const data = this.#toStorable(key, value);
     if (typeof data === "string" && data.length > LARGE_TEXT_LENGTH) warnAboutLargeText(key, data);
     const ttl = validTtl(options.ttl ?? this.#ttl);
+    const startedAt = options.startedAt ?? timestamp();
+    const onlyIfCurrent = options.startedAt !== undefined;
     return this.#run("set", "write", async (store) => {
       const now = Date.now();
       const record: StoredRecord = {
@@ -100,13 +103,14 @@ class Cache implements Devi {
         updatedAt: now,
         expiresAt: expiry(now, ttl),
         usedAt: this.#tick(),
+        startedAt,
         size: sizeOf(key, data),
       };
-      await store.write(record, this.#limits());
+      await store.write(record, this.#limits(), onlyIfCurrent);
     });
   }
 
-  async renew(key: string, { etag, ttl }: RenewOptions = {}): Promise<boolean> {
+  async renew(key: string, { etag, ttl, startedAt = timestamp() }: RenewOptions = {}): Promise<boolean> {
     const lifetime = validTtl(ttl ?? this.#ttl);
     return this.#run("renew", "write", (store) => {
       const now = Date.now();
@@ -114,17 +118,20 @@ class Cache implements Devi {
         now,
         expiresAt: expiry(now, lifetime),
         usedAt: this.#tick(),
+        startedAt,
         etag,
       });
     });
   }
 
   delete(key: string): Promise<void> {
-    return this.#run("delete", "removal", (store) => store.remove(key));
+    const removedAt = timestamp();
+    return this.#run("delete", "removal", (store) => store.remove(key, removedAt, Date.now()));
   }
 
   clear(): Promise<void> {
-    return this.#run("clear", "removal", (store) => store.clear());
+    const removedAt = timestamp();
+    return this.#run("clear", "removal", (store) => store.clear(removedAt, Date.now()));
   }
 
   keys(): Promise<string[]> {

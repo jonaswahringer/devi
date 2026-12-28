@@ -382,9 +382,9 @@ describe("a storage that stops answering", () => {
       await this.gate.promise;
       return super.read(key);
     }
-    override async clear() {
+    override async clear(removedAt: number, now: number) {
       await this.gate.promise;
-      return super.clear();
+      return super.clear(removedAt, now);
     }
   }
 

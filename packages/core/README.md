@@ -33,8 +33,8 @@ Above 1 MB, devi warns in the console during development. The total size of the 
 | Method | What it does |
 |--------|--------------|
 | `get(key)` | The `DeviEntry`: `key`, `value`, `etag`, `updatedAt`, `expiresAt`. `undefined` if missing or expired |
-| `set(key, value, options?)` | Replaces the entry. `SetOptions`: `ttl`, `etag` |
-| `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches). `false` if there was nothing to renew |
+| `set(key, value, options?)` | Replaces the entry. `SetOptions`: `ttl`, `etag`, `startedAt` |
+| `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches), `startedAt`. `false` if there was nothing to renew |
 | `delete(key)`, `clear()` | Remove one entry, or all. If they fail, the data may still be on the device: try again |
 | `keys()`, `size()` | Entries that have not expired |
 | `reportCacheError(error)` | For your own code that goes on without the cache: passes the error to `onCacheError` |
@@ -52,6 +52,55 @@ Above 1 MB, devi warns in the console during development. The total size of the 
 | `onCacheError` | `console.warn` | Called when the cache failed and the app went on without it, see [Errors](#errors) |
 
 Everything is stored on disk, and devi does not encrypt. Keep secrets out of it.
+
+## Refresh with ETags
+
+`refresh` loads the current value and stores it. With `etagFetch`, the server can answer
+`304 Not Modified` instead of sending the same value again.
+
+```ts
+import { etagFetch, refresh } from "@devi-cache/core";
+
+const cached = await devi.get<Feed>("feed");
+if (cached) show(cached.value); // at once
+
+show(await refresh(devi, "feed", etagFetch<Feed>("/api/feed"))); // then current
+```
+
+| The server answers | The cache | `refresh` |
+|--------------------|-----------|-----------|
+| 200 | stores value and ETag together | resolves to the new value |
+| 304 | keeps the value and restarts its lifetime, also if it expired during the request | resolves to the cached value |
+| anything else | stays as it is | throws a `DeviHttpError` with `status` and `response` |
+
+- `RefreshOptions`: `ttl`, `signal`, `onCacheError`.
+- After `signal` is aborted, no write starts. One that has already started may still finish.
+- An outdated answer is returned, but not stored: if the entry was deleted, cleared or set by a later
+  request while this one was running, that stays. This also holds between tabs.
+  So after `clear()`, a request that is still running can't bring the data of the last user back.
+- If the cache itself fails or does not answer in time, the fetched value is returned anyway, and the
+  `onCacheError` of the devi instance is told. Pass `onCacheError` to `refresh` to handle it there instead.
+- `EtagFetchOptions` are the options of `fetch`, plus `parse(response)` for anything other than JSON.
+- **Another origin:** the server has to allow the request header `If-None-Match`
+  (`Access-Control-Allow-Headers`) and expose the response header `ETag`
+  (`Access-Control-Expose-Headers`). Without the second one, every answer is a full 200.
+
+### Your own fetcher
+
+A `Fetcher` is a function that gets a `FetchContext` (`cached`, `etag`, `signal`) and returns
+a `FetchResult`: the plain value, `fresh(value, { etag })` (`Fresh`) or `notModified()` (`NotModified`).
+
+```ts
+import { fresh, notModified, refresh } from "@devi-cache/core";
+
+await refresh(devi, "user:1", async ({ etag, signal }) => {
+  const answer = await api.user(1, { knownVersion: etag, signal });
+  return answer.unchanged ? notModified() : fresh(answer.user, { etag: answer.version });
+});
+```
+
+If you load a value without `refresh`, pass the time the request started, for the same protection
+against outdated answers: `devi.set(key, value, { startedAt })`.
 
 ## Errors
 
