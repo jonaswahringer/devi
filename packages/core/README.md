@@ -1,0 +1,65 @@
+# @devi-cache/core
+
+The part of [devi](https://github.com/jonaswahringer/devi) that is the same on every platform:
+the cache interface, lifetimes, limits and refreshing with ETags. No dependencies.
+
+It has no storage of its own. Install it together with a platform package:
+
+```bash
+npm install @devi-cache/core @devi-cache/web     # browsers
+```
+
+## Read and write
+
+```ts
+import { createDevi } from "@devi-cache/web";
+
+const devi = createDevi();
+
+await devi.set("user:1", { name: "Ada" }, { ttl: 60_000 });
+
+const entry = await devi.get<User>("user:1");
+entry?.value; // { name: "Ada" }
+```
+
+Values can be anything JSON can express, or a `Uint8Array`.
+
+Keep single JSON values small, for example one entry per page of a feed: turning 5 MB of text into objects
+takes about 5 ms on a fast computer and over 20 ms on a slow one, and nothing else happens meanwhile.
+Above 1 MB, devi warns in the console during development. The total size of the cache does not matter for this.
+
+`createDevi` returns a `Devi`:
+
+| Method | What it does |
+|--------|--------------|
+| `get(key)` | The `DeviEntry`: `key`, `value`, `etag`, `updatedAt`, `expiresAt`. `undefined` if missing or expired |
+| `set(key, value, options?)` | Replaces the entry. `SetOptions`: `ttl`, `etag` |
+| `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches). `false` if there was nothing to renew |
+| `delete(key)`, `clear()` | Remove one entry, or all. If they fail, the data may still be on the device: try again |
+| `keys()`, `size()` | Entries that have not expired |
+| `close()` | Releases the database. Later calls fail. Call it for every instance you stop using, for example after the user signed out |
+
+`DeviOptions`, for every platform's `createDevi`:
+
+| Option | Default | |
+|--------|---------|---|
+| `name` | `"default"` | Database name. Different names never share entries, for example one per signed-in user |
+| `ttl` | `Infinity` | Default lifetime in milliseconds (`TtlOptions`) |
+| `maxEntries` | `1000` | Beyond this, the least recently used entries are removed |
+| `maxSize` | `50_000_000` | The same for the size in bytes (50 MB). Approximate: a character of text counts as one byte. A single value that is larger is refused with the code `quota` |
+| `serializer` | `JSON` | A `DeviSerializer` with `stringify` and `parse`, such as `superjson` |
+
+Everything is stored on disk, and devi does not encrypt. Keep secrets out of it.
+
+## Errors
+
+Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
+
+| Code | Meaning |
+|------|---------|
+| `closed` | `close()` was called before |
+| `unavailable` | No storage in this environment, for example during server rendering or because a [security policy](https://github.com/jonaswahringer/devi/tree/main/packages/web#content-security-policy) forbids it. devi does not try again until the app starts anew |
+| `quota` | No space left on the device, or the value is larger than `maxSize`. The old entry is still there |
+| `storage` | Anything else. `cause` has the original error |
+
+`@devi-cache/core/internal` is for the other devi packages only and can change in any release.

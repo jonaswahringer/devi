@@ -8,6 +8,16 @@
 
 ---
 
+## Packages
+
+| Package | Install when |
+|---------|----------------|
+| [`@devi-cache/core`](./packages/core) | Always. Cache interface, lifetimes, ETag refresh. No dependencies |
+
+Each README has the setup and the complete API of its package.
+
+---
+
 ## What is this library?
 
 devi is a **T0 storage layer**: durable read/write for entities you want available offline or on repeat visits. It hides platform details behind one `Devi` interface with TTL, a size limit and ETags.
@@ -53,6 +63,25 @@ Less relevant for purely static sites, one-shot forms, or apps where every scree
 | **Raw `localStorage` / IndexedDB** | DIY persistence | devi handles schema, transactions, workers and tabs |
 
 **Rule of thumb:** choose **TanStack DB** when you need client-side SQL, live relational queries, or a sync engine as the product core. Choose **devi + Query** when you have a normal REST/tRPC API and want **fast cached reads** with minimal new concepts.
+
+---
+
+## Working on devi
+
+You need [Bun](https://bun.sh).
+
+```bash
+bun install
+bun test                                              # builds the packages first
+```
+
+| Command | What it does |
+|---------|--------------|
+| `bun run typecheck` | Checks the types of everything, tests included |
+
+### How it fits together
+
+Policy (lifetimes, limits, ETags) lives in core, once. A platform only implements the small `Store` interface, and `tests/support/storeContract.ts` says what each one has to do.
 
 ---
 
