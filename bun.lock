@@ -15,9 +15,18 @@
       "name": "@devi-cache/core",
       "version": "0.1.0",
     },
+    "packages/web": {
+      "name": "@devi-cache/web",
+      "version": "0.1.0",
+      "dependencies": {
+        "@devi-cache/core": "0.1.0",
+      },
+    },
   },
   "packages": {
     "@devi-cache/core": ["@devi-cache/core@workspace:packages/core"],
+
+    "@devi-cache/web": ["@devi-cache/web@workspace:packages/web"],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
