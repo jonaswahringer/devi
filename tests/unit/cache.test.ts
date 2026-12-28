@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import type { DeviOptions } from "@devi-cache/core";
-import { createCache, DeviError, type Store } from "@devi-cache/core/internal";
+import { createCache, DeviError, type Store, StoreLostError } from "@devi-cache/core/internal";
 import { MemoryStore } from "../support/memoryStore.ts";
 
 const START = new Date("2026-01-01T00:00:00Z").getTime();
@@ -80,6 +80,115 @@ describe("values", () => {
       name: "DeviError",
       message: expect.stringContaining('The value of "bytes" can\'t be stored: '),
     });
+  });
+});
+
+describe("reporting problems", () => {
+  class FragileStore extends MemoryStore {
+    failure: Error | undefined;
+    override async read(key: string) {
+      if (this.failure && this.failure.name !== "QuotaExceededError") throw this.failure;
+      return super.read(key);
+    }
+    override async write(...args: Parameters<MemoryStore["write"]>) {
+      if (this.failure) throw this.failure;
+      return super.write(...args);
+    }
+  }
+
+  function createReportingCache(options: DeviOptions = {}) {
+    const reported: string[] = [];
+    const store = new FragileStore();
+    const onCacheError = ({ code }: DeviError) => void reported.push(code);
+    const { devi } = createTestCache({ onCacheError, ...options }, store);
+    /** Goes on without the cache, like an app that shows the value from the network instead. */
+    const use = async (key = "a", value: unknown = "value") => {
+      const report = (error: DeviError) => devi.reportCacheError(error);
+      await devi.get(key).catch(report);
+      await devi.set(key, value).catch(report);
+    };
+    return { devi, store, reported, use };
+  }
+
+  test("reports a problem once while it lasts, and again if it comes back", async () => {
+    const { store, reported, use } = createReportingCache();
+    store.failure = new Error("damaged");
+    for (let i = 0; i < 3; i++) await use();
+    expect(reported).toEqual(["storage"]);
+    store.failure = undefined;
+    await use();
+    store.failure = new Error("damaged");
+    await use();
+    expect(reported).toEqual(["storage", "storage"]);
+  });
+
+  test("a full disk lasts until a value is stored, whatever else works meanwhile", async () => {
+    const { store, reported, use, devi } = createReportingCache();
+    store.failure = new DOMException("No space", "QuotaExceededError");
+    for (let i = 0; i < 3; i++) {
+      await use();
+      await devi.renew("missing");
+      await devi.delete("a");
+    }
+    expect(reported).toEqual(["quota"]);
+    await expect(devi.set("a", 1)).rejects.toMatchObject({ code: "quota" });
+    expect(reported).toEqual(["quota"]);
+  });
+
+  test("a value that is too large is reported once for each key", async () => {
+    const { reported, use, devi } = createReportingCache({ maxSize: 8 });
+    for (const key of ["large 1", "large 2", "large 1", "a"]) {
+      await use(key);
+      await devi.set("b", 1);
+    }
+    expect(reported).toEqual(["quota", "quota"]);
+  });
+
+  test("a value that is too large again after a smaller one is reported again", async () => {
+    const { reported, use } = createReportingCache({ maxSize: 8 });
+    for (const value of ["too large", "ok", "too large"]) await use("a", value);
+    expect(reported).toEqual(["quota", "quota"]);
+  });
+
+  test("a value that can't be serialized is reported once for each key", async () => {
+    const { reported, use } = createReportingCache();
+    for (const key of ["a", "b", "a", "b"]) await use(key, 1n);
+    expect(reported).toEqual(["storage", "storage"]);
+  });
+
+  test("an entry that can't be read is reported once, whatever other entries do", async () => {
+    const parse = (text: string) => {
+      if (text === '"bad"') throw new Error("bad format");
+      return JSON.parse(text);
+    };
+    const { reported, devi } = createReportingCache({ serializer: { stringify: JSON.stringify, parse } });
+    await devi.set("bad", "bad");
+    await devi.set("good", "good");
+    for (let i = 0; i < 2; i++) {
+      await devi.get("bad").catch((error) => devi.reportCacheError(error));
+      await devi.get("good");
+    }
+    expect(reported).toEqual(["storage"]);
+  });
+
+  test("errors of direct calls are thrown, not reported", async () => {
+    const { store, reported, devi } = createReportingCache();
+    store.failure = new Error("damaged");
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "storage" });
+    expect(reported).toEqual([]);
+  });
+
+  test("an onCacheError that throws does not stop the app", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const { store, use } = createReportingCache({
+      onCacheError: () => {
+        throw new Error("logging failed");
+      },
+    });
+    store.failure = new Error("damaged");
+    await use();
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockRestore();
   });
 });
 
@@ -260,5 +369,141 @@ describe("opening and closing", () => {
     }
     const { devi } = createTestCache({}, new FullStore());
     await expect(devi.set("a", 1)).rejects.toMatchObject({ code: "quota" });
+  });
+});
+
+describe("a storage that stops answering", () => {
+  /** Answers only while the gate is open. */
+  class GatedStore extends MemoryStore {
+    gate = Promise.withResolvers<void>();
+    reads = 0;
+    override async read(key: string) {
+      this.reads += 1;
+      await this.gate.promise;
+      return super.read(key);
+    }
+    override async clear() {
+      await this.gate.promise;
+      return super.clear();
+    }
+  }
+
+  test("calls time out, further ones fail at once, and it recovers", async () => {
+    const store = new GatedStore();
+    const devi = createCache({ openStore: async () => store, timeLimitMs: 40 });
+    await devi.set("a", 1);
+    await expect(devi.get("a")).rejects.toMatchObject({ name: "DeviError", code: "timeout" });
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "timeout" });
+    await expect(devi.set("a", 2)).rejects.toMatchObject({ code: "timeout" });
+    expect(store.reads).toBe(1);
+    store.gate.resolve();
+    await Bun.sleep(1);
+    expect((await devi.get("a"))?.value).toBe(1);
+  });
+
+  test("a clear that timed out still happens later", async () => {
+    const store = new GatedStore();
+    const devi = createCache({ openStore: async () => store, timeLimitMs: 40 });
+    await devi.set("a", 1);
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "timeout" });
+    await expect(devi.clear()).rejects.toMatchObject({ code: "timeout" });
+    store.gate.resolve();
+    await Bun.sleep(1);
+    expect(await devi.keys()).toEqual([]);
+  });
+
+  test("many slow calls don't time out as long as they get done one by one", async () => {
+    class SlowStore extends MemoryStore {
+      #last: Promise<unknown> = Promise.resolve();
+      override read(key: string) {
+        const result = this.#last.then(() => Bun.sleep(10)).then(() => super.read(key));
+        this.#last = result;
+        return result;
+      }
+    }
+    const devi = createCache({ openStore: async () => new SlowStore(), timeLimitMs: 200 });
+    const reads = Array.from({ length: 40 }, () => devi.get("a"));
+    expect(await Promise.all(reads)).toHaveLength(40);
+  });
+
+  test("the time limit starts again with every answer", async () => {
+    const store = new GatedStore();
+    const devi = createCache({ openStore: async () => store, timeLimitMs: 200 });
+    await devi.keys();
+    const read = devi.get("a").then(() => 0, () => performance.now());
+    await Bun.sleep(45); // just before the first check
+    await devi.keys();
+    const answeredAt = performance.now();
+    expect((await read) - answeredAt).toBeGreaterThan(195);
+  });
+
+  test("close does not wait forever", async () => {
+    const devi = createCache({ openStore: () => new Promise(() => {}), timeLimitMs: 40 });
+    devi.get("a").catch(() => {});
+    await expect(devi.close()).rejects.toMatchObject({ code: "timeout" });
+  });
+});
+
+describe("a lost store", () => {
+  /** Answers no call until the test says that the store is lost. */
+  class DyingStore extends MemoryStore {
+    readonly #lost = Promise.withResolvers<never>();
+    lose(): void {
+      this.#lost.reject(new StoreLostError("gone"));
+    }
+    override read = () => this.#lost.promise;
+    override write = () => this.#lost.promise;
+    override remove = () => this.#lost.promise;
+  }
+
+  function createDyingCache() {
+    const dying = new DyingStore();
+    const next = new MemoryStore();
+    const stores = [dying, next];
+    return { dying, next, devi: createCache({ openStore: async () => stores.shift()! }) };
+  }
+
+  test("is replaced, and reads run again", async () => {
+    const { dying, devi } = createDyingCache();
+    const read = devi.get("a");
+    await Bun.sleep(1);
+    dying.lose();
+    expect(await read).toBeUndefined();
+    await devi.set("a", 1);
+    expect((await devi.get("a"))?.value).toBe(1);
+  });
+
+  test("a delete runs again, so the entry is really gone", async () => {
+    const { dying, next, devi } = createDyingCache();
+    await createTestCache({}, next).devi.set("a", "private");
+    const removal = devi.delete("a");
+    await Bun.sleep(1);
+    dying.lose();
+    await removal;
+    expect(await devi.get("a")).toBeUndefined();
+  });
+
+  test("a write does not run again, because it could undo what was done since", async () => {
+    const { dying, devi } = createDyingCache();
+    const write = devi.set("a", "old");
+    const outcome = write.then(() => "stored", ({ code }) => code);
+    await Bun.sleep(1);
+    dying.lose();
+    await devi.delete("a");
+    expect(await outcome).toBe("storage");
+    expect(await devi.get("a")).toBeUndefined();
+  });
+
+  test("is reported if the next one is lost, too, and the call after that gets another one", async () => {
+    class LostStore extends MemoryStore {
+      override async read(): Promise<never> {
+        throw new StoreLostError("gone");
+      }
+    }
+    const stores = [new LostStore(), new LostStore(), new MemoryStore()];
+    const devi = createCache({ openStore: async () => stores.shift()! });
+    await expect(devi.get("a")).rejects.toMatchObject({ code: "storage", message: "gone" });
+    await devi.set("a", 1);
+    expect((await devi.get("a"))?.value).toBe(1);
   });
 });

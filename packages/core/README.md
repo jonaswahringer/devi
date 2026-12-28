@@ -37,7 +37,8 @@ Above 1 MB, devi warns in the console during development. The total size of the 
 | `renew(key, options?)` | Restarts the lifetime, keeps the value. `RenewOptions`: `ttl`, `etag` (only if it still matches). `false` if there was nothing to renew |
 | `delete(key)`, `clear()` | Remove one entry, or all. If they fail, the data may still be on the device: try again |
 | `keys()`, `size()` | Entries that have not expired |
-| `close()` | Releases the database. Later calls fail. Call it for every instance you stop using, for example after the user signed out |
+| `reportCacheError(error)` | For your own code that goes on without the cache: passes the error to `onCacheError` |
+| `close()` | Releases the database. Later calls fail. In browsers, a storage that does not answer is ended after half a second, and calls that still wait for it are lost. Call it for every instance you stop using, for example after the user signed out |
 
 `DeviOptions`, for every platform's `createDevi`:
 
@@ -48,6 +49,7 @@ Above 1 MB, devi warns in the console during development. The total size of the 
 | `maxEntries` | `1000` | Beyond this, the least recently used entries are removed |
 | `maxSize` | `50_000_000` | The same for the size in bytes (50 MB). Approximate: a character of text counts as one byte. A single value that is larger is refused with the code `quota` |
 | `serializer` | `JSON` | A `DeviSerializer` with `stringify` and `parse`, such as `superjson` |
+| `onCacheError` | `console.warn` | Called when the cache failed and the app went on without it, see [Errors](#errors) |
 
 Everything is stored on disk, and devi does not encrypt. Keep secrets out of it.
 
@@ -60,6 +62,22 @@ Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
 | `closed` | `close()` was called before |
 | `unavailable` | No storage in this environment, for example during server rendering or because a [security policy](https://github.com/jonaswahringer/devi/tree/main/packages/web#content-security-policy) forbids it. devi does not try again until the app starts anew |
 | `quota` | No space left on the device, or the value is larger than `maxSize`. The old entry is still there |
+| `timeout` | The storage has not answered for half a second. Until it does, calls fail at once. `delete` and `clear` still take effect then; a `set` that timed out may |
 | `storage` | Anything else. `cause` has the original error |
+
+### Problems in production
+
+A failing cache does not stop your app: `refresh` and `useLocalFirstQuery` go on with the network.
+To hear about it, pass `onCacheError` where you create devi, for example with an error tracker:
+
+```ts
+const devi = createDevi({
+  onCacheError: (error) => errorTracker.capture(error, { code: error.code }),
+});
+```
+
+- A problem that lasts is reported once, and again if it comes back after the cache worked.
+- Errors of your own calls, such as `devi.get`, are thrown and not reported here.
+- devi itself sends nothing anywhere.
 
 `@devi-cache/core/internal` is for the other devi packages only and can change in any release.
