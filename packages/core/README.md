@@ -119,6 +119,34 @@ await refresh(devi, "user:1", async ({ etag, signal }) => {
 If you load a value without `refresh`, pass the time the request started, for the same protection
 against outdated answers: `devi.set(key, value, { startedAt })`.
 
+## Without a query library
+
+devi stores values and refreshes them once. When to load, and what to show meanwhile, is up to your app or
+to a library such as TanStack Query.
+
+**devi makes sure that**
+
+- stored values can be read without a network, as soon as your app and devi have loaded;
+- a failed `refresh` leaves the stored value as it is, and rejects with the error;
+- a failing cache does not stop a `refresh`;
+- reading an entry gives `undefined` if it is missing, expired or from another `version` of your app;
+- with a `schema`, `refresh` also ignores a stored value that does not fit;
+- an answer that is older than the stored value, or than a `delete` or `clear`, is not stored. The
+  `refresh` that asked for it still returns it.
+
+**Your app has to**
+
+| Task | With `@devi-cache/react-query` | Without |
+|------|--------------------------|---------|
+| Show the stored value first, and keep it if loading fails | done | your code |
+| Try again after a failure, and when the device is online again | TanStack Query | your code |
+| Share one request between several callers | TanStack Query | your code |
+| Give up on a request that never gets an answer | your fetcher | your code |
+| Tell the user about errors | your code | your code |
+
+[`localFirst.ts`](https://github.com/jonaswahringer/devi/blob/main/usage/standalone/localFirst.ts) does all of
+this for browsers in about 130 lines, and is tested during outages. Copy it and change what you need.
+
 ## Errors
 
 Failed cache calls reject with a `DeviError`. Its `code` is a `DeviErrorCode`:
