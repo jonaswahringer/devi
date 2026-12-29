@@ -18,11 +18,21 @@ export interface TtlOptions {
 
 export interface SetOptions extends TtlOptions {
   etag?: string;
+  /**
+   * When the request for this value started (`Date.now()`), if you load it without `refresh`.
+   * The value is not stored if the entry was removed, or set by a later request, since then.
+   */
+  startedAt?: number;
 }
 
 export interface RenewOptions extends TtlOptions {
   /** Renew only if the stored entry still has this ETag. */
   etag?: string;
+  /**
+   * When the request that confirmed the entry started (`Date.now()`), if you don't use `refresh`.
+   * An entry that expired since then is renewed, too. One that was set since then is left alone.
+   */
+  startedAt?: number;
 }
 
 /** Turns values into text and back. `JSON` and `superjson` both fit. */
