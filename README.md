@@ -4,6 +4,16 @@
 
 ---
 
+```tsx
+const { data, isFetching } = useLocalFirstQuery({
+  queryKey: ["feed"],
+  queryFn: etagFetch<Post[]>("/api/feed"),
+  schema: z.array(Post),
+});
+```
+
+On a reload, `data` is there before the request is answered. If nothing changed, the server only says `304`. If an app update expects another shape than the stored one, the `schema` notices and the value is loaded again.
+
 > **Status:** in development, not published yet.
 
 ---
@@ -14,6 +24,8 @@
 |---------|----------------|
 | [`@devi-cache/core`](./packages/core) | Always. Cache interface, lifetimes, ETag refresh. No dependencies |
 | [`@devi-cache/web`](./packages/web) | Your app runs in a browser |
+| [`@devi-cache/react`](./packages/react) | You use React (`react >=18`) |
+| [`@devi-cache/react-query`](./packages/react-query) | You use TanStack Query |
 
 Each README has the setup and the complete API of its package.
 
@@ -53,6 +65,19 @@ Less relevant for purely static sites, one-shot forms, or apps where every scree
 
 ---
 
+## TanStack Query integration
+
+Recommended split:
+
+| Layer | Tool | Role |
+|-------|------|------|
+| Orchestration | `@tanstack/react-query` | Fetch, dedup, mutations, hydration |
+| T0 storage | **devi** | Durable local copy; seeds the query, writes through on success |
+
+Query owns the request lifecycle. devi owns what survives a tab close or app restart. `useLocalFirstQuery` connects the two: the cached value enters the query as real data with its true age, so a failed request leaves the value on screen. The server is asked every time.
+
+---
+
 ## How devi differs from TanStack DB and other options
 
 | Approach | What it optimizes | vs devi |
@@ -84,6 +109,12 @@ bun run usage                                         # small examples on http:/
 | `bun run typecheck` | Checks the types of everything, tests included |
 
 ### How it fits together
+
+```
+useLocalFirstQuery ── refresh ── Devi ── Store
+  react-query          core      core    │
+                                         └─ web:    worker ── IndexedDB
+```
 
 Policy (lifetimes, limits, ETags) lives in core, once. A platform only implements the small `Store` interface, and `tests/support/storeContract.ts` says what each one has to do.
 

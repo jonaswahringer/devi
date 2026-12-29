@@ -1,5 +1,7 @@
 import index from "./index.html";
 import vanilla from "./vanilla/index.html";
+import react from "./react/index.html";
+import reactQuery from "./react-query/index.html";
 
 const server = Bun.serve({
   development: true,
@@ -7,6 +9,8 @@ const server = Bun.serve({
   routes: {
     "/": index,
     "/vanilla/": vanilla,
+    "/react/": react,
+    "/react-query/": reactQuery,
   },
 });
 

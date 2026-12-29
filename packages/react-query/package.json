@@ -1,0 +1,34 @@
+{
+  "name": "@devi-cache/react-query",
+  "version": "0.1.0",
+  "description": "Local-first queries with devi and TanStack Query",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonaswahringer/devi.git",
+    "directory": "packages/react-query"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@devi-cache/core": "0.1.0",
+    "@devi-cache/react": "0.1.0"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "@tanstack/react-query": "^5.101.0"
+  }
+}
