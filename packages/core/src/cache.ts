@@ -1,3 +1,4 @@
+import { CallGuard } from "./callGuard.ts";
 import type {
   Devi,
   DeviEntry,
@@ -7,7 +8,8 @@ import type {
   SetOptions,
 } from "./devi.ts";
 import { warnInDevelopment } from "./development.ts";
-import { DeviError, toDeviError } from "./errors.ts";
+import { DeviError, StoreLostError, toDeviError } from "./errors.ts";
+import { ProblemReporter } from "./problemReporter.ts";
 import { isExpired, type Limits, type Store, type StoredRecord } from "./store.ts";
 
 const DEFAULT_MAX_ENTRIES = 1000;
@@ -19,9 +21,26 @@ const LARGE_TEXT_LENGTH = 1_000_000;
 /** Reads within this time don't write a new "last used" time, so most reads stay read-only. */
 const USED_AT_PRECISION_MS = 60_000;
 
+/**
+ * Beyond this, loading from the network is better than waiting for the cache.
+ * A healthy storage answers within a few milliseconds, also right after opening.
+ */
+const TIME_LIMIT_MS = 500;
+
+/** A storage that does not answer affects all calls, so any answer in time shows that this is over. */
+const ANY_CALL = "any call";
+
+/** Decides what happens to a call when the storage hangs or is lost, see `#run` and `#callStore`. */
+type CallKind = "read" | "write" | "removal";
+
 export interface CacheConfig extends Omit<DeviOptions, "name"> {
-  /** Called on first use, and again if it failed, but not after `unavailable`. */
-  openStore: () => Promise<Store>;
+  /**
+   * Called on first use, and again if it failed or if the store was lost, but not after `unavailable`.
+   * The signal is aborted if the store does not close in time. A store that can be ended by force
+   * then releases everything, even if it is still opening.
+   */
+  openStore: (signal: AbortSignal) => Promise<Store>;
+  timeLimitMs?: number;
 }
 
 /** The caching policy shared by all platforms, on top of a platform's {@link Store}. */
@@ -35,21 +54,27 @@ class Cache implements Devi {
   readonly #maxEntries: number;
   readonly #maxSize: number;
   readonly #serializer: DeviSerializer;
+  readonly #guard: CallGuard;
+  readonly #problems: ProblemReporter;
   #store: Promise<Store> | undefined;
   #closed = false;
+  /** Ends a store that does not close in time. */
+  readonly #force = new AbortController();
   #lastTick = 0;
 
   constructor(config: CacheConfig) {
-    const { ttl, maxEntries, maxSize, serializer } = config;
+    const { ttl, maxEntries, maxSize, serializer, timeLimitMs } = config;
     this.#openStore = config.openStore;
     this.#ttl = validTtl(ttl ?? Infinity);
     this.#maxEntries = validMaxEntries(maxEntries ?? DEFAULT_MAX_ENTRIES);
     this.#maxSize = validMaxSize(maxSize ?? DEFAULT_MAX_SIZE);
     this.#serializer = serializer ?? JSON;
+    this.#problems = new ProblemReporter(config.onCacheError);
+    this.#guard = new CallGuard(timeLimitMs ?? TIME_LIMIT_MS);
   }
 
   get<T = unknown>(key: string): Promise<DeviEntry<T> | undefined> {
-    return this.#run(async (store) => {
+    return this.#run("get", "read", async (store) => {
       const now = Date.now();
       const record = await store.read(key);
       if (!record || isExpired(record, now)) return undefined;
@@ -66,7 +91,7 @@ class Cache implements Devi {
     const data = this.#toStorable(key, value);
     if (typeof data === "string" && data.length > LARGE_TEXT_LENGTH) warnAboutLargeText(key, data);
     const ttl = validTtl(options.ttl ?? this.#ttl);
-    return this.#run(async (store) => {
+    return this.#run("set", "write", async (store) => {
       const now = Date.now();
       const record: StoredRecord = {
         key,
@@ -83,7 +108,7 @@ class Cache implements Devi {
 
   async renew(key: string, { etag, ttl }: RenewOptions = {}): Promise<boolean> {
     const lifetime = validTtl(ttl ?? this.#ttl);
-    return this.#run((store) => {
+    return this.#run("renew", "write", (store) => {
       const now = Date.now();
       return store.renew(key, {
         now,
@@ -95,43 +120,94 @@ class Cache implements Devi {
   }
 
   delete(key: string): Promise<void> {
-    return this.#run((store) => store.remove(key));
+    return this.#run("delete", "removal", (store) => store.remove(key));
   }
 
   clear(): Promise<void> {
-    return this.#run((store) => store.clear());
+    return this.#run("clear", "removal", (store) => store.clear());
   }
 
   keys(): Promise<string[]> {
-    return this.#run(async (store) => (await store.keys(Date.now())).sort());
+    return this.#run("keys", "read", async (store) =>
+      (await store.keys(Date.now())).sort(),
+    );
   }
 
   async size(): Promise<number> {
     return (await this.keys()).length;
   }
 
+  reportCacheError(error: DeviError): void {
+    this.#problems.report(error);
+  }
+
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
     // A store that never opened has nothing to release.
-    await this.#store?.then(
+    const released = this.#store?.then(
       (store) => store.close(),
       () => {},
     );
+    if (!released) return;
+    try {
+      await this.#guard.watch(released);
+    } catch (error) {
+      this.#force.abort();
+      throw error;
+    }
   }
 
-  async #run<R>(operation: (store: Store) => Promise<R>): Promise<R> {
+  /**
+   * Run a call within the time limit. While the storage is stalled, calls fail at once instead of
+   * piling up. Removals are the exception: they have to take effect once it answers again.
+   */
+  async #run<R>(
+    name: string,
+    kind: CallKind,
+    operation: (store: Store) => Promise<R>,
+  ): Promise<R> {
     try {
       if (this.#closed) throw new DeviError("closed", "This devi instance is closed.");
-      return await operation(await this.#open());
+      if (this.#guard.isStalled && kind !== "removal") throw this.#guard.timeoutError();
+      const result = await this.#guard.watch(this.#callStore(kind, operation));
+      this.#problems.succeeded(name);
+      this.#problems.succeeded(ANY_CALL);
+      return result;
     } catch (cause) {
-      throw toDeviError(cause);
+      const error = toDeviError(cause);
+      this.#problems.failed(error, error.code === "timeout" ? ANY_CALL : name);
+      throw error;
+    }
+  }
+
+  /**
+   * After a loss, the call runs again on another store, unless it is a write: it may have been stored
+   * before the loss, and something later may have replaced or removed it. Repeating it would undo that.
+   */
+  async #callStore<R>(kind: CallKind, operation: (store: Store) => Promise<R>): Promise<R> {
+    try {
+      return await this.#tryStore(operation);
+    } catch (error) {
+      if (!(error instanceof StoreLostError) || kind === "write" || this.#closed) throw error;
+      return this.#tryStore(operation);
+    }
+  }
+
+  /** A lost store is forgotten, so the next call opens another one. */
+  async #tryStore<R>(operation: (store: Store) => Promise<R>): Promise<R> {
+    const opening = this.#open();
+    try {
+      return await operation(await opening);
+    } catch (error) {
+      if (error instanceof StoreLostError && this.#store === opening) this.#store = undefined;
+      throw error;
     }
   }
 
   #open(): Promise<Store> {
     if (!this.#store) {
-      const opening = this.#openStore().then(async (store) => {
+      const opening = this.#openStore(this.#force.signal).then(async (store) => {
         try {
           await store.cleanUp(this.#limits());
           return store;
@@ -159,9 +235,16 @@ class Cache implements Devi {
   }
 
   #toStorable(key: string, value: unknown): string | Uint8Array {
-    const data = this.#serialize(key, value);
-    if (sizeOf(key, data) > this.#maxSize) throw tooLargeError(key, this.#maxSize);
-    return data;
+    const operation = `storing ${key}`;
+    try {
+      const data = this.#serialize(key, value);
+      if (sizeOf(key, data) > this.#maxSize) throw tooLargeError(key, this.#maxSize);
+      this.#problems.succeeded(operation);
+      return data;
+    } catch (error) {
+      this.#problems.failed(toDeviError(error), operation);
+      throw error;
+    }
   }
 
   #serialize(key: string, value: unknown): string | Uint8Array {
@@ -177,10 +260,15 @@ class Cache implements Devi {
 
   #parse(key: string, data: string | Uint8Array): unknown {
     if (typeof data !== "string") return data;
+    const operation = `reading ${key}`;
     try {
-      return this.#serializer.parse(data);
+      const value = this.#serializer.parse(data);
+      this.#problems.succeeded(operation);
+      return value;
     } catch (cause) {
-      throw valueError(key, "read", toDeviError(cause).message, cause);
+      const error = valueError(key, "read", toDeviError(cause).message, cause);
+      this.#problems.failed(error, operation);
+      throw error;
     }
   }
 
@@ -241,6 +329,7 @@ function tooLargeError(key: string, maxSize: number): DeviError {
   return new DeviError("quota", `The value of "${key}" is larger than maxSize (${maxSize} bytes).`);
 }
 
+/** Names the key, so that the problems of different values are told apart. */
 function valueError(key: string, action: "stored" | "read", reason: string, cause?: unknown): DeviError {
   return new DeviError("storage", `The value of "${key}" can't be ${action}: ${reason}`, { cause });
 }
