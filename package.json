@@ -9,12 +9,19 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "typecheck": "bun run build && tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "test:unit": "bun test tests/unit",
+    "test:browser": "bun test tests/browser",
+    "usage": "bun run build && vite --config usage/vite.config.ts",
+    "usage:bun": "bun run build && bun usage/server.ts"
   },
   "devDependencies": {
     "@devi-cache/core": "0.1.0",
+    "@devi-cache/web": "0.1.0",
     "@types/bun": "1.4.5",
+    "playwright-core": "1.63.0",
     "typescript": "6.0.3",
+    "vite": "8.4.4",
     "zod": "4.6.7"
   }
 }
