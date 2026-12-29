@@ -6,7 +6,7 @@ import { defineConfig, type Plugin } from "vite";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(root, "..");
 
-const pages = ["vanilla", "react", "react-query"];
+const pages = ["vanilla", "standalone", "react", "react-query"];
 
 /** Redirect /vanilla to /vanilla/, where the relative script paths of the page work. */
 function trailingSlash(): Plugin {
@@ -38,6 +38,7 @@ export default defineConfig({
       input: {
         main: path.resolve(root, "index.html"),
         vanilla: path.resolve(root, "vanilla/index.html"),
+        standalone: path.resolve(root, "standalone/index.html"),
         react: path.resolve(root, "react/index.html"),
         reactQuery: path.resolve(root, "react-query/index.html"),
       },
