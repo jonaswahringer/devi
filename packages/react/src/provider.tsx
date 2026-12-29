@@ -16,7 +16,7 @@ export interface DeviProviderProps {
  *
  * @example
  * ```tsx
- * import { createDevi } from "@devi-cache/web";
+ * import { createDevi } from "@devi-cache/web"; // in Expo apps: "@devi-cache/mobile"
  *
  * const devi = createDevi();
  *

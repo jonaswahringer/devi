@@ -12,7 +12,7 @@
     "test": "bun test",
     "test:unit": "bun test tests/unit tests/package",
     "test:browser": "bun test tests/browser",
-    "test:consumers": "bun run build && DEVI_IS_BUILT=1 bun test --parallel ./tests/consumers/vite.check.ts ./tests/consumers/nextjs.check.ts",
+    "test:consumers": "bun run build && DEVI_IS_BUILT=1 bun test --parallel ./tests/consumers/vite.check.ts ./tests/consumers/mobile.check.ts ./tests/consumers/nextjs.check.ts",
     "check:release": "bun run build && bun scripts/checkRelease.ts",
     "demo": "bun scripts/demo.ts",
     "usage": "bun run build && vite --config usage/vite.config.ts",

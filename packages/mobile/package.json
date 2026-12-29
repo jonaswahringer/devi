@@ -1,0 +1,37 @@
+{
+  "name": "@devi-cache/mobile",
+  "version": "0.1.0",
+  "description": "devi for Expo apps, stored in SQLite",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonaswahringer/devi.git",
+    "directory": "packages/mobile"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@devi-cache/core": "0.1.0"
+  },
+  "peerDependencies": {
+    "expo-sqlite": ">=15.0.0"
+  },
+  "peerDependenciesMeta": {
+    "expo-sqlite": {
+      "optional": true
+    }
+  }
+}

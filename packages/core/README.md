@@ -7,12 +7,13 @@ It has no storage of its own. Install it together with a platform package:
 
 ```bash
 npm install @devi-cache/core @devi-cache/web     # browsers
+npm install @devi-cache/core @devi-cache/mobile  # Expo apps, see its README
 ```
 
 ## Read and write
 
 ```ts
-import { createDevi } from "@devi-cache/web";
+import { createDevi } from "@devi-cache/web"; // in Expo apps: "@devi-cache/mobile"
 
 const devi = createDevi();
 
@@ -145,7 +146,8 @@ to a library such as TanStack Query.
 | Tell the user about errors | your code | your code |
 
 [`localFirst.ts`](https://github.com/jonaswahringer/devi/blob/main/usage/standalone/localFirst.ts) does all of
-this for browsers in about 130 lines, and is tested during outages. Copy it and change what you need.
+this for browsers in about 130 lines, and is tested during outages. Copy it and change what you need. In Expo
+apps, replace the `online` event, for example with `@react-native-community/netinfo`.
 
 ## Errors
 

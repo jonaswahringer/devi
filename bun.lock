@@ -27,6 +27,19 @@
       "name": "@devi-cache/core",
       "version": "0.1.0",
     },
+    "packages/mobile": {
+      "name": "@devi-cache/mobile",
+      "version": "0.1.0",
+      "dependencies": {
+        "@devi-cache/core": "0.1.0",
+      },
+      "peerDependencies": {
+        "expo-sqlite": ">=15.0.0",
+      },
+      "optionalPeers": [
+        "expo-sqlite",
+      ],
+    },
     "packages/react": {
       "name": "@devi-cache/react",
       "version": "0.1.0",
@@ -59,6 +72,8 @@
   },
   "packages": {
     "@devi-cache/core": ["@devi-cache/core@workspace:packages/core"],
+
+    "@devi-cache/mobile": ["@devi-cache/mobile@workspace:packages/mobile"],
 
     "@devi-cache/react": ["@devi-cache/react@workspace:packages/react"],
 

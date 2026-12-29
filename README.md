@@ -25,6 +25,7 @@ On a reload, `data` is there before the request is answered. If nothing changed,
 |---------|----------------|
 | [`@devi-cache/core`](./packages/core) | Always. Cache interface, lifetimes, ETag refresh. No dependencies |
 | [`@devi-cache/web`](./packages/web) | Your app runs in a browser |
+| [`@devi-cache/mobile`](./packages/mobile) | Your app is an Expo app. Contains no web code |
 | [`@devi-cache/react`](./packages/react) | You use React (`react >=18`) |
 | [`@devi-cache/react-query`](./packages/react-query) | You use TanStack Query |
 
@@ -110,7 +111,7 @@ bun run demo                                          # the Next.js example
 | Command | What it does |
 |---------|--------------|
 | `bun run test:unit`, `bun run test:browser` | One part of the tests |
-| `bun run test:consumers` | Installs the packed packages in a Vite and a Next.js project |
+| `bun run test:consumers` | Installs the packed packages in a Vite, a Next.js and a mobile project |
 | `bun run typecheck` | Checks the types of everything, tests included |
 
 ### How it fits together
@@ -118,6 +119,7 @@ bun run demo                                          # the Next.js example
 ```
 useLocalFirstQuery ── refresh ── Devi ── Store
   react-query          core      core    │
+                                         ├─ mobile: SQLite
                                          └─ web:    worker ── IndexedDB
 ```
 

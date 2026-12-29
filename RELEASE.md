@@ -6,6 +6,8 @@ Nothing has been published yet. `bun run check:release` checks the packages and 
 
 1. **The name on npm.** The packages are called `@devi-cache/…`. Create the free organization `devi-cache`
    on npmjs.com, so that the scope is yours. It was still free on 2026-12-26.
+2. **A real device.** Run `@devi-cache/mobile` in an Expo app on iOS and Android: write, restart the app,
+   read, and store an empty `Uint8Array`. Then update "Tested so far" in its README.
 
 ## Every release
 
@@ -33,7 +35,7 @@ Nothing has been published yet. `bun run check:release` checks the packages and 
    (
      set -e
      bun run build
-     for package in core web react react-query; do
+     for package in core web mobile react react-query; do
        cd "$(git rev-parse --show-toplevel)/packages/$package"
        npm publish
      done
