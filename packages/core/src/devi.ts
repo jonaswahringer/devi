@@ -54,6 +54,11 @@ export interface DeviOptions {
    * byte for each character of text. Default: 50,000,000 (50 MB).
    */
   maxSize?: number;
+  /**
+   * Version of your data. Raise it when the shape or meaning of stored values changes:
+   * entries of any other version are never returned, and removed on the next start. Default: 1.
+   */
+  version?: number;
   serializer?: DeviSerializer;
   /**
    * Called when the cache failed and `refresh` or `useLocalFirstQuery` went on without it.

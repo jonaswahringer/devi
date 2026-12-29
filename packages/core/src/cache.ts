@@ -15,6 +15,7 @@ import { timestamp } from "./timestamp.ts";
 
 const DEFAULT_MAX_ENTRIES = 1000;
 const DEFAULT_MAX_SIZE = 50_000_000;
+const DEFAULT_VERSION = 1;
 
 /** Turning this much text into objects takes a few milliseconds on a slow device, and the app stands still. */
 const LARGE_TEXT_LENGTH = 1_000_000;
@@ -54,6 +55,7 @@ class Cache implements Devi {
   readonly #ttl: number;
   readonly #maxEntries: number;
   readonly #maxSize: number;
+  readonly #version: number;
   readonly #serializer: DeviSerializer;
   readonly #guard: CallGuard;
   readonly #problems: ProblemReporter;
@@ -64,11 +66,12 @@ class Cache implements Devi {
   #lastTick = 0;
 
   constructor(config: CacheConfig) {
-    const { ttl, maxEntries, maxSize, serializer, timeLimitMs } = config;
+    const { ttl, maxEntries, maxSize, version, serializer, timeLimitMs } = config;
     this.#openStore = config.openStore;
     this.#ttl = validTtl(ttl ?? Infinity);
     this.#maxEntries = validMaxEntries(maxEntries ?? DEFAULT_MAX_ENTRIES);
     this.#maxSize = validMaxSize(maxSize ?? DEFAULT_MAX_SIZE);
+    this.#version = validVersion(version ?? DEFAULT_VERSION);
     this.#serializer = serializer ?? JSON;
     this.#problems = new ProblemReporter(config.onCacheError);
     this.#guard = new CallGuard(timeLimitMs ?? TIME_LIMIT_MS);
@@ -78,7 +81,7 @@ class Cache implements Devi {
     return this.#run("get", "read", async (store) => {
       const now = Date.now();
       const record = await store.read(key);
-      if (!record || isExpired(record, now)) return undefined;
+      if (!record || record.version !== this.#version || isExpired(record, now)) return undefined;
       if (now - record.usedAt >= USED_AT_PRECISION_MS) {
         // Only affects which entry is evicted first, so the read neither waits nor fails.
         store.markUsed(key, this.#tick()).catch(() => {});
@@ -104,6 +107,7 @@ class Cache implements Devi {
         expiresAt: expiry(now, ttl),
         usedAt: this.#tick(),
         startedAt,
+        version: this.#version,
         size: sizeOf(key, data),
       };
       await store.write(record, this.#limits(), onlyIfCurrent);
@@ -120,6 +124,7 @@ class Cache implements Devi {
         usedAt: this.#tick(),
         startedAt,
         etag,
+        version: this.#version,
       });
     });
   }
@@ -136,7 +141,7 @@ class Cache implements Devi {
 
   keys(): Promise<string[]> {
     return this.#run("keys", "read", async (store) =>
-      (await store.keys(Date.now())).sort(),
+      (await store.keys(Date.now(), this.#version)).sort(),
     );
   }
 
@@ -216,7 +221,7 @@ class Cache implements Devi {
     if (!this.#store) {
       const opening = this.#openStore(this.#force.signal).then(async (store) => {
         try {
-          await store.cleanUp(this.#limits());
+          await store.cleanUp(this.#limits(), this.#version);
           return store;
         } catch (error) {
           store.close().catch(() => {});
@@ -330,6 +335,13 @@ function validMaxSize(maxSize: number): number {
   if (!(maxSize > 0)) throw new RangeError(`maxSize must be more than 0 bytes, got ${maxSize}.`);
   // Not every database takes `Infinity`.
   return Math.min(maxSize, Number.MAX_SAFE_INTEGER);
+}
+
+function validVersion(version: number): number {
+  if (!Number.isSafeInteger(version)) {
+    throw new RangeError(`version must be a whole number, got ${version}.`);
+  }
+  return version;
 }
 
 function tooLargeError(key: string, maxSize: number): DeviError {

@@ -33,9 +33,9 @@ export class MemoryStore implements Store {
   }
 
   async renew(key: string, renewal: Renewal): Promise<boolean> {
-    const { now, expiresAt, usedAt, startedAt, etag } = renewal;
+    const { now, expiresAt, usedAt, version, startedAt, etag } = renewal;
     const record = this.#records.get(key);
-    if (!record || isExpired(record, startedAt)) return false;
+    if (!record || record.version !== version || isExpired(record, startedAt)) return false;
     if (isOutdated(startedAt, { writtenAt: record.startedAt, removedAt: [] }, now)) return false;
     if (etag !== undefined && record.etag !== etag) return false;
     Object.assign(record, { expiresAt, updatedAt: now, usedAt, startedAt });
@@ -52,7 +52,10 @@ export class MemoryStore implements Store {
     this.#remember(removalId(key), removedAt, now);
   }
 
-  async cleanUp(limits: Limits): Promise<void> {
+  async cleanUp(limits: Limits, version: number): Promise<void> {
+    for (const record of this.#records.values()) {
+      if (record.version !== version) this.#records.delete(record.key);
+    }
     this.#enforceLimits(limits);
   }
 
@@ -63,9 +66,9 @@ export class MemoryStore implements Store {
     this.#remember(removalId(), removedAt, now);
   }
 
-  async keys(now: number): Promise<string[]> {
+  async keys(now: number, version: number): Promise<string[]> {
     return [...this.#records.values()]
-      .filter((record) => !isExpired(record, now))
+      .filter((record) => record.version === version && !isExpired(record, now))
       .map((record) => record.key);
   }
 

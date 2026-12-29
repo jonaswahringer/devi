@@ -7,10 +7,11 @@ import type { Renewal, Store, StoredRecord } from "../../packages/core/src/store
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const T0 = 1_000_000;
+const VERSION = 1;
 const noLimit = { now: T0, maxEntries: 1000, maxSize: 1_000_000 };
 
 function record(key: string, fields: Partial<StoredRecord> = {}): StoredRecord {
-  const defaults = { etag: null, updatedAt: T0, expiresAt: null, usedAt: T0, startedAt: T0 };
+  const defaults = { etag: null, updatedAt: T0, expiresAt: null, usedAt: T0, startedAt: T0, version: VERSION };
   return { key, data: `"${key}"`, size: 1, ...defaults, ...fields };
 }
 
@@ -23,11 +24,11 @@ function equal(actual: unknown, expected: unknown, what: string): void {
 }
 
 function renewal({ now = T0, ...fields }: Partial<Renewal>): Renewal {
-  return { now, startedAt: now, usedAt: now, expiresAt: null, ...fields };
+  return { now, startedAt: now, usedAt: now, expiresAt: null, version: VERSION, ...fields };
 }
 
 async function sortedKeys(store: Store, now = T0): Promise<string[]> {
-  return (await store.keys(now)).sort();
+  return (await store.keys(now, VERSION)).sort();
 }
 
 export const storeContract: Record<string, (store: Store) => Promise<void>> = {
@@ -87,7 +88,7 @@ export const storeContract: Record<string, (store: Store) => Promise<void>> = {
     await store.write(record("c"), { ...noLimit, now: T0 + 10 });
     equal(await store.read("a"), undefined, "expired on write");
     equal((await store.read("b")) !== undefined, true, "b still there");
-    await store.cleanUp({ ...noLimit, now: T0 + 20 });
+    await store.cleanUp({ ...noLimit, now: T0 + 20 }, VERSION);
     equal(await store.read("b"), undefined, "expired on clean-up");
   },
 
@@ -98,7 +99,7 @@ export const storeContract: Record<string, (store: Store) => Promise<void>> = {
     await store.markUsed("a", 3);
     await store.write(record("c", { usedAt: 4 }), limits);
     equal(await sortedKeys(store), ["a", "c"], "keys");
-    await store.cleanUp({ ...noLimit, maxEntries: 1 });
+    await store.cleanUp({ ...noLimit, maxEntries: 1 }, VERSION);
     equal(await sortedKeys(store), ["c"], "keys after lowering the limit");
   },
 
@@ -122,7 +123,7 @@ export const storeContract: Record<string, (store: Store) => Promise<void>> = {
     await store.clear(T0, T0);
     await Promise.all([write("f", 90, 9), write("g", 10, 10), write("f", 80, 11), write("h", 10, 12)]);
     equal(await sortedKeys(store), ["f", "g", "h"], "after a clear, with overlapping writes");
-    await store.cleanUp({ ...limits, maxSize: 95 });
+    await store.cleanUp({ ...limits, maxSize: 95 }, VERSION);
     equal(await sortedKeys(store), ["f", "h"], "after lowering the limit");
   },
 
@@ -132,6 +133,23 @@ export const storeContract: Record<string, (store: Store) => Promise<void>> = {
     await store.write(record("b", { size: 40, usedAt: 1 }), limits);
     await store.write(record("c", { size: 60, usedAt: 3 }), { ...limits, now: T0 + 10 });
     equal(await sortedKeys(store), ["b", "c"], "keys");
+  },
+
+  async "keeps versions apart, and removes the others on clean-up"(store) {
+    const other = (key: string, version: number) =>
+      store.write(record(key, { version, etag: '"1"', size: 40 }), noLimit);
+    await other("older", VERSION - 1);
+    await other("newer", VERSION + 1);
+    await store.write(record("mine"), noLimit);
+    equal((await store.read("older"))!.version, VERSION - 1, "version");
+    equal(await sortedKeys(store), ["mine"], "keys");
+    equal(await store.renew("older", renewal({})), false, "renew");
+    await store.cleanUp(noLimit, VERSION);
+    equal(await store.read("older"), undefined, "older");
+    equal(await store.read("newer"), undefined, "newer");
+    equal((await store.read("mine")) !== undefined, true, "mine");
+    await store.write(record("large", { size: 99 }), { ...noLimit, maxSize: 100 });
+    equal(await sortedKeys(store), ["large", "mine"], "their size is free again");
   },
 
   async "renews only what is there, current and unchanged"(store) {
